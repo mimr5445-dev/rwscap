@@ -18,7 +18,15 @@ import {
   computeLayerMotion,
   computeTransitionWindow,
 } from './easing';
-import { ActorRenderOptions, renderSceneActors } from './actorRenderer';
+import {
+  ActorRenderOptions,
+  drawRoadPhysicsGuides,
+  renderSceneActors,
+} from './actorRenderer';
+import {
+  DESERT_STATION_CLEAN_SCENE_URL,
+  DESERT_STATION_SCENE_URL,
+} from './sceneActors';
 import {
   evaluateStudioCameraAtTime,
   evaluateStudioExplode,
@@ -679,6 +687,18 @@ export function renderCompositeFrame(
   const active = getActiveClipAtTime(state.clips, currentTime);
   const activeTransition = computeTransitionWindow(state.clips, currentTime);
 
+  // Seamlessly use the clean road backdrop (removing baked-in static car) when hideStaticCar is enabled
+  const resolveClipBackdrop = (clip: VideoClip): VideoClip => {
+    if (
+      studioConfig.hideStaticCar !== false &&
+      clip.type === 'image' &&
+      clip.srcUrl === DESERT_STATION_SCENE_URL
+    ) {
+      return { ...clip, srcUrl: DESERT_STATION_CLEAN_SCENE_URL };
+    }
+    return clip;
+  };
+
   if (active || activeTransition) {
     ctx.save();
     ctx.filter = buildCssFilterString(state.filter, state.adjustments);
@@ -706,9 +726,9 @@ export function renderCompositeFrame(
         ctx,
         activeTransition.transitionId,
         activeTransition.eased,
-        activeTransition.fromClip,
+        resolveClipBackdrop(activeTransition.fromClip),
         activeTransition.fromSourceTime,
-        activeTransition.toClip,
+        resolveClipBackdrop(activeTransition.toClip),
         activeTransition.toSourceTime,
         offsetX,
         offsetY,
@@ -719,7 +739,7 @@ export function renderCompositeFrame(
     } else if (active) {
       drawTransformedClip(
         ctx,
-        active.clip,
+        resolveClipBackdrop(active.clip),
         active.sourceTime,
         active.localTime,
         offsetX,
@@ -754,8 +774,12 @@ export function renderCompositeFrame(
     ctx.fillRect(0, 0, w, h);
   }
 
-  // 4.5. Interactive Studio Scene Actors (Real Three.js 3D WebGL Engine with seamless 2D fallback)
+  // 4.5. Interactive Studio Scene Actors (Real Three.js 3D WebGL Engine with seamless 2D isometric fallback)
   if (studioActors.length > 0) {
+    if (actorOptions?.showGuides && studioConfig.enforceRoadPhysics !== false) {
+      drawRoadPhysicsGuides(ctx, w, h);
+    }
+
     let rendered3D = false;
     if (studioConfig.engine === '3d') {
       rendered3D = threeStudioRenderer.renderOntoCanvas(
@@ -767,6 +791,7 @@ export function renderCompositeFrame(
         studioConfig,
         studioCamera,
         explodeFactor,
+        state.aspectRatio,
       );
     }
 
@@ -787,6 +812,8 @@ export function renderCompositeFrame(
       renderSceneActors(ctx, w, h, studioActors, currentTime, {
         ...actorOptions,
         motionEase: studioConfig.motionEase,
+        aspectRatio: state.aspectRatio,
+        showRoadGuides: false, // already rendered above when showGuides is true
       });
     }
   }

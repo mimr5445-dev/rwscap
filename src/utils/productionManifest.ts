@@ -21,6 +21,7 @@ import {
   DESERT_STATION_SCENE_URL,
   recordActorKeyframe,
 } from './sceneActors';
+import { getHighwayCurbs, isPointOnDrivableRoad } from './roadPhysics';
 import { clamp } from './time';
 
 export type ProductionTemplateId =
@@ -206,32 +207,34 @@ export function instantiateProductionTemplate(
     },
   ];
 
-  // Separate motion choreography scaled cleanly to `totalDur`
+  // Separate motion choreography calibrated strictly inside legal road lanes & station apron (never climbing curbs)
+  const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
+  const nw = (x: number) => Number(getHighwayCurbs(x).laneNwY.toFixed(2));
   let sceneActors: SceneActor[] = [];
   if (templateId === 'anatomy-3d-explainer') {
     let heroCar = createActorFromVault(
       'car',
       merged.carModel,
       0,
-      { x: 46, y: 58 },
+      { x: 42, y: 56.2 },
       `tpl-anat-car`,
       0,
     );
-    heroCar = { ...heroCar, scale: 1.42 };
-    heroCar = recordActorKeyframe(heroCar, totalDur * 0.55, 50, 60, {
-      actionLabel: 'استعراض الأجزاء المفككة',
+    heroCar = { ...heroCar, scale: 1.38 };
+    heroCar = recordActorKeyframe(heroCar, totalDur * 0.55, 45, 57.5, {
+      actionLabel: 'استعراض الأجزاء المفككة في الساحة',
     });
 
     let observer = createActorFromVault(
       'person',
       merged.personModel,
       0,
-      { x: 64, y: 55 },
+      { x: 58, y: 51.0 },
       `tpl-anat-person`,
       0,
     );
-    observer = recordActorKeyframe(observer, totalDur * 0.5, 60, 58, {
-      actionLabel: 'توثيق النموذج ثلاثي الأبعاد',
+    observer = recordActorKeyframe(observer, totalDur * 0.5, 53, 52.0, {
+      actionLabel: 'توثيق النموذج من الرصيف',
     });
     sceneActors = [heroCar, observer];
   } else if (templateId === 'cyber-highway-promo') {
@@ -239,77 +242,86 @@ export function instantiateProductionTemplate(
       'car',
       merged.carModel,
       0,
-      { x: 11, y: 51 },
+      { x: 11, y: se(11) },
       `tpl-cyber-lead`,
       0,
     );
-    leadCar = recordActorKeyframe(leadCar, totalDur * 0.36, 44, 54, {
-      actionLabel: 'دخول المحطة بإضاءة ليلية',
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.28, 28, se(28) - 2.1, {
+      actionLabel: 'دخول مدخل المحطة ليلاً',
     });
-    leadCar = recordActorKeyframe(leadCar, totalDur * 0.82, 82, 85, {
-      actionLabel: 'تسارع على الطريق السريع',
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.52, 41, 56.2, {
+      actionLabel: 'عبور ساحة الوقود بإضاءة ليلية',
+    });
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.72, 48, 63.8, {
+      actionLabel: 'الاندماج بالشارع',
+    });
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.94, 82, se(82), {
+      actionLabel: 'مسار منتظم على الطريق السريع',
     });
 
     let chaseMoto = createActorFromVault(
       'car',
       'moto',
       Number((totalDur * 0.1).toFixed(2)),
-      { x: 84, y: 86 },
+      { x: 86, y: nw(86) },
       `tpl-cyber-moto`,
       1,
     );
-    chaseMoto = recordActorKeyframe(chaseMoto, totalDur * 0.65, 34, 61, {
-      actionLabel: 'عبور معاكس سريع',
+    chaseMoto = recordActorKeyframe(chaseMoto, totalDur * 0.84, 18, nw(18), {
+      actionLabel: 'عبور معاكس بالمسار العلوي',
     });
     sceneActors = [leadCar, chaseMoto];
   } else {
-    // Reference Scene: Desert Station complete story arc
+    // Reference Scene: Desert Station complete story arc (strictly lane & curb compliant!)
     let car = createActorFromVault(
       'car',
       merged.carModel,
       0,
-      { x: 14, y: 53 },
+      { x: 10, y: se(10) },
       `tpl-ref-car`,
       0,
     );
-    car = recordActorKeyframe(car, totalDur * 0.2, 37, 63, {
-      actionLabel: 'الانعطاف نحو محطة الوقود',
+    car = recordActorKeyframe(car, totalDur * 0.22, 27, se(27) - 2.1, {
+      actionLabel: 'الانعطاف بمدخل المحطة',
     });
-    car = recordActorKeyframe(car, totalDur * 0.38, 43, 52, {
-      actionLabel: 'التوقف عند المضخة',
+    car = recordActorKeyframe(car, totalDur * 0.38, 40, 56.2, {
+      actionLabel: 'التوقف الهادئ عند المضخة',
     });
-    car = recordActorKeyframe(car, totalDur * 0.62, 43, 52, {
+    car = recordActorKeyframe(car, totalDur * 0.6, 40, 56.2, {
       actionLabel: 'التزود بالوقود',
     });
-    car = recordActorKeyframe(car, totalDur * 0.9, 80, 84, {
-      actionLabel: 'مواصلة الرحلة',
+    car = recordActorKeyframe(car, totalDur * 0.75, 48, 63.8, {
+      actionLabel: 'الاندماج السلس بالشارع',
+    });
+    car = recordActorKeyframe(car, totalDur * 0.96, 78, se(78), {
+      actionLabel: 'مواصلة الرحلة داخل المسار',
     });
 
     let attendant = createActorFromVault(
       'person',
       merged.personModel,
       0,
-      { x: 58, y: 47 },
+      { x: 56, y: 50.8 },
       `tpl-ref-attendant`,
       0,
     );
-    attendant = recordActorKeyframe(attendant, totalDur * 0.32, 58, 47, {
-      actionLabel: 'استقبال المركبة',
+    attendant = recordActorKeyframe(attendant, totalDur * 0.34, 56, 50.8, {
+      actionLabel: 'استقبال المركبة على الرصيف',
     });
-    attendant = recordActorKeyframe(attendant, totalDur * 0.48, 49, 52, {
-      actionLabel: 'تقديم الخدمة',
+    attendant = recordActorKeyframe(attendant, totalDur * 0.52, 48, 52.6, {
+      actionLabel: 'مشي هادئ لتقديم الخدمة',
     });
 
     let traveler = createActorFromVault(
       'person',
       'traveler',
       Number((totalDur * 0.4).toFixed(2)),
-      { x: 40, y: 56 },
+      { x: 45, y: 54.4 },
       `tpl-ref-traveler`,
       1,
     );
-    traveler = recordActorKeyframe(traveler, totalDur * 0.64, 56, 48, {
-      actionLabel: 'التوجه إلى المتجر',
+    traveler = recordActorKeyframe(traveler, totalDur * 0.66, 55, 50.8, {
+      actionLabel: 'التوجه إلى رصيف المتجر',
     });
     sceneActors = [car, attendant, traveler];
   }
@@ -393,6 +405,9 @@ export function instantiateProductionTemplate(
     explodeAmount: templateId === 'anatomy-3d-explainer' ? 0.65 : 0,
     autoExplodePulse: templateId === 'anatomy-3d-explainer',
     particles: true,
+    enforceRoadPhysics: true,
+    hideStaticCar: true,
+    actorSoundsEnabled: true,
   };
 
   return {
@@ -620,8 +635,43 @@ export function runVideoDirectorAudit(
     }
   }
 
+  // Check Desert Station road/curb discipline & natural speed compliance
+  for (const actor of actors) {
+    if (actor.kind === 'car') {
+      const offRoadKf = actor.keyframes.find((kf) => !isPointOnDrivableRoad(kf.x, kf.y));
+      if (offRoadKf) {
+        findings.push({
+          id: `high-actor-curb-${actor.id}`,
+          time: offRoadKf.time,
+          scene: actor.name,
+          severity: 'High',
+          category: 'consistency',
+          description: `المركبة «${actor.name}» تخرج عن الإسفلت أو تصعد الرصيف عند (${offRoadKf.x.toFixed(1)}, ${offRoadKf.y.toFixed(1)}).`,
+          fix: 'فعّل «حماية الرصيف» (enforceRoadPhysics) أو أعد توجيه المركبة داخل مسار الطريق.',
+        });
+      }
+      if (actor.speed > 18) {
+        findings.push({
+          id: `med-actor-fast-${actor.id}`,
+          time: actor.appearTime,
+          scene: actor.name,
+          severity: 'Medium',
+          category: 'timing',
+          description: `سرعة «${actor.name}» مرتفعة (${actor.speed}%/ث) وتبدو أسرع من الحركة الطبيعية.`,
+          fix: 'اضبط السرعة بين 6 و12 %/ث لحركة قيادة طبيعية متزنة.',
+        });
+      }
+    }
+  }
+
   // 4. Audio & Sync Checks
-  const hasAnyAudio = audios.length > 0 || clips.some((c) => c.type === 'video' && c.volume > 0 && !project.mutedMain);
+  const hasActorAudio =
+    project.studioConfig?.actorSoundsEnabled !== false &&
+    actors.some((a) => (a.soundId && a.soundId !== 'silent') || Boolean(a.customSoundUrl));
+  const hasAnyAudio =
+    audios.length > 0 ||
+    hasActorAudio ||
+    clips.some((c) => c.type === 'video' && c.volume > 0 && !project.mutedMain);
   if (!hasAnyAudio) {
     findings.push({
       id: 'med-no-audio',

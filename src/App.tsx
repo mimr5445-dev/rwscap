@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActiveTool,
-  CarModelId,
   ClipAnimation,
   ClipTransform,
   ClipTransition,
@@ -10,12 +9,24 @@ import {
   DEFAULT_EXPORT_SETTINGS,
   DEFAULT_STUDIO_CONFIG,
   ExportSettings,
-  PersonModelId,
+  LibraryAsset,
   ProjectState,
   SceneActor,
   StudioConfig,
   VideoClip,
 } from './types/editor';
+import {
+  AssetLibraryState,
+  CreateAssetInput,
+  createLibraryAsset,
+  deleteLibraryAsset,
+  exportAssetLibraryJson,
+  getDefaultAssetLibrary,
+  importAssetLibraryJson,
+  loadAssetLibraryFromStorage,
+  saveAssetLibraryToStorage,
+} from './utils/assetLibrary';
+import { getHighwayCurbs } from './utils/roadPhysics';
 import {
   extractVideoMetadataAndThumbs,
   generateDemoThumbnails,
@@ -40,6 +51,7 @@ import {
 import {
   addActorTapWaypoint,
   clearActorPath,
+  createActorFromLibraryAsset,
   createActorFromVault,
   DESERT_STATION_SCENE_URL,
   recordActorKeyframe,
@@ -107,22 +119,34 @@ function createDesertStationClip(id = 'clip-desert-station'): VideoClip {
 }
 
 function createInitialActors(): SceneActor[] {
-  let sedan = createActorFromVault('car', 'sedan', 0, { x: 14, y: 53 }, 'actor-car-initial', 0);
-  sedan = recordActorKeyframe(sedan, 1.8, 36, 63, { actionLabel: 'الانعطاف نحو المحطة' });
-  sedan = recordActorKeyframe(sedan, 3.8, 43, 52, { actionLabel: 'التوقف عند مضخة الوقود' });
+  const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
+  const nw = (x: number) => Number(getHighwayCurbs(x).laneNwY.toFixed(2));
 
+  // Classic desert sedan (exact sibling of the original car) cruising naturally down the lower SE lane & entering station
+  let sedan = createActorFromVault('car', 'sedan', 0, { x: 10, y: se(10) }, 'actor-car-initial', 0);
+  sedan = recordActorKeyframe(sedan, 2.8, 28, se(28) - 2.1, { actionLabel: 'الانعطاف بمدخل المحطة' });
+  sedan = recordActorKeyframe(sedan, 5.4, 40, 56.2, { actionLabel: 'التوقف الهادئ عند المضخة' });
+  sedan = recordActorKeyframe(sedan, 7.6, 40, 56.2, { actionLabel: 'التزود بالوقود' });
+  sedan = recordActorKeyframe(sedan, 9.4, 48, 63.8, { actionLabel: 'الاندماج السلس بالشارع' });
+  sedan = recordActorKeyframe(sedan, 11.8, 72, se(72), { actionLabel: 'استكمال السير في المسار السفلي' });
+
+  // Pickup truck cruising calmly along the opposite upper NW lane (demonstrating two-way lane interaction!)
+  let pickup = createActorFromVault('car', 'pickup', 0.4, { x: 88, y: nw(88) }, 'actor-pickup-initial', 1);
+  pickup = recordActorKeyframe(pickup, 11.2, 14, nw(14), { actionLabel: 'مرور طبيعي في المسار العلوي' });
+
+  // Station attendant walking calmly on the raised concrete sidewalk in front of the store
   let attendant = createActorFromVault(
     'person',
     'attendant',
     0,
-    { x: 58, y: 47 },
+    { x: 56, y: 50.8 },
     'actor-person-initial',
     0,
   );
-  attendant = recordActorKeyframe(attendant, 2.2, 58, 47, { actionLabel: 'انتظار السيارة' });
-  attendant = recordActorKeyframe(attendant, 4.4, 49, 52, { actionLabel: 'التوجه لخدمة السائق' });
+  attendant = recordActorKeyframe(attendant, 4.4, 56, 50.8, { actionLabel: 'انتظار على رصيف المتجر' });
+  attendant = recordActorKeyframe(attendant, 7.0, 48, 52.4, { actionLabel: 'مشي هادئ نحو المضخة' });
 
-  return [sedan, attendant];
+  return [sedan, pickup, attendant];
 }
 
 function createInitialProject(): ProjectState {
@@ -189,6 +213,9 @@ function hydrateInitialSession(): {
 export default function App() {
   const initialSession = useMemo(() => hydrateInitialSession(), []);
   const [project, setProject] = useState<ProjectState>(initialSession.project);
+  const [assetLibrary, setAssetLibrary] = useState<AssetLibraryState>(() =>
+    loadAssetLibraryFromStorage(),
+  );
   const [past, setPast] = useState<ProjectState[]>([]);
   const [future, setFuture] = useState<ProjectState[]>([]);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(initialSession.savedAt);
@@ -329,7 +356,11 @@ export default function App() {
     }
 
     if (!project.mutedMain && previewUntilRef.current === null) {
-      audioEngine.startPlayback(project.audioClips, currentTime);
+      audioEngine.startPlayback(project.audioClips, currentTime, {
+        actors: project.sceneActors,
+        totalDuration,
+        actorSoundsEnabled: project.studioConfig?.actorSoundsEnabled !== false,
+      });
     }
     lastFrameTsRef.current = performance.now();
 
@@ -360,7 +391,14 @@ export default function App() {
       if (playRafRef.current) cancelAnimationFrame(playRafRef.current);
       audioEngine.stopAll();
     };
-  }, [isPlaying, totalDuration, project.audioClips, project.mutedMain]);
+  }, [
+    isPlaying,
+    totalDuration,
+    project.audioClips,
+    project.mutedMain,
+    project.sceneActors,
+    project.studioConfig?.actorSoundsEnabled,
+  ]);
 
   // Pause playback & stop live recording when tab moves off-screen
   useEffect(() => {
@@ -378,19 +416,26 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, []);
 
-  // ===== INTERACTIVE SCENE STUDIO HANDLERS =====
-  const handleSpawnActor = useCallback(
-    (kind: 'car' | 'person', modelId: CarModelId | PersonModelId) => {
+  // Persist custom asset library changes cleanly
+  useEffect(() => {
+    saveAssetLibraryToStorage(assetLibrary);
+  }, [assetLibrary]);
+
+  // ===== INTERACTIVE SCENE STUDIO & ASSET LIBRARY HANDLERS =====
+  const enforceRoadPhysics = project.studioConfig?.enforceRoadPhysics !== false;
+
+  const handleSpawnLibraryAsset = useCallback(
+    (asset: LibraryAsset) => {
       previewUntilRef.current = null;
       setIsPlaying(false);
-      const countOfKind = (project.sceneActors ?? []).filter((a) => a.kind === kind).length;
-      const newActor = createActorFromVault(
-        kind,
-        modelId,
+      const countOfKind = (project.sceneActors ?? []).filter((a) => a.kind === asset.kind).length;
+      const newActor = createActorFromLibraryAsset(
+        asset,
         currentTime,
         undefined,
         undefined,
         countOfKind,
+        enforceRoadPhysics,
       );
       commit((prev) => ({
         ...prev,
@@ -399,9 +444,72 @@ export default function App() {
       setSelectedActorId(newActor.id);
       setSelectedClipId(null);
       setSelectedLayerId(null);
-      showToast(`تمت إضافة «${newActor.name}» — المس الصورة لتحريكه`);
+      showToast(
+        asset.kind === 'car'
+          ? `تمت إضافة «${newActor.name}» داخل المسار — المس الشارع لتحريكها`
+          : `تمت إضافة «${newActor.name}» على الرصيف — المس المشهد لتحريكه`,
+      );
     },
-    [project.sceneActors, currentTime, commit, showToast],
+    [project.sceneActors, currentTime, enforceRoadPhysics, commit, showToast],
+  );
+
+  const handleCreateLibraryAsset = useCallback(
+    (input: CreateAssetInput) => {
+      const res = createLibraryAsset(assetLibrary, input);
+      if (res.error || !res.asset) {
+        showToast(res.error || 'تعذر إنشاء الأصل');
+        return;
+      }
+      setAssetLibrary(res.library);
+      showToast(`تم إنشاء الأصل «${res.asset.name}» وإضافته للمكتبة`);
+    },
+    [assetLibrary, showToast],
+  );
+
+  const handleDeleteLibraryAsset = useCallback(
+    (assetId: string) => {
+      const res = deleteLibraryAsset(assetLibrary, assetId);
+      if (!res.removed) return;
+      setAssetLibrary(res.library);
+      showToast(`تم حذف الأصل «${res.removed.name}» من المكتبة`);
+    },
+    [assetLibrary, showToast],
+  );
+
+  const handleResetAssetLibrary = useCallback(() => {
+    setAssetLibrary(getDefaultAssetLibrary());
+    showToast('تمت استعادة مكتبة الآليات والأشخاص الافتراضية');
+  }, [showToast]);
+
+  const handleExportAssetLibraryFile = useCallback(() => {
+    const json = exportAssetLibraryJson(assetLibrary);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'vehicles-people-library.json';
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('تم حفظ ملف الآليات والأشخاص (vehicles-people-library.json)');
+  }, [assetLibrary, showToast]);
+
+  const handleImportAssetLibraryFile = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = importAssetLibraryJson(String(reader.result || ''));
+        if (res.error || !res.library) {
+          showToast(res.error || 'تعذر قراءة ملف الأصول');
+          return;
+        }
+        setAssetLibrary(res.library);
+        showToast(
+          `تم استيراد ${res.library.vehicles.length} آليات و${res.library.people.length} أشخاص`,
+        );
+      };
+      reader.readAsText(file);
+    },
+    [showToast],
   );
 
   const handleTapSceneDestination = useCallback(
@@ -409,11 +517,11 @@ export default function App() {
       const targetActor = (project.sceneActors ?? []).find((a) => a.id === actorId);
       if (!targetActor) return;
 
-      // Auto-extend scene duration by +5s if user directs an actor near the very end
+      // Auto-extend scene duration by +6s if user directs an actor near the very end
       let effectiveTotal = totalDuration;
-      const nearEnd = currentTime >= totalDuration - 0.5;
+      const nearEnd = currentTime >= totalDuration - 0.8;
       if (nearEnd) {
-        effectiveTotal = totalDuration + 5;
+        effectiveTotal = totalDuration + 6;
       }
 
       const result = addActorTapWaypoint(
@@ -422,6 +530,7 @@ export default function App() {
         targetX,
         targetY,
         effectiveTotal,
+        enforceRoadPhysics,
       );
 
       commit((prev) => {
@@ -430,8 +539,8 @@ export default function App() {
               idx === prev.clips.length - 1
                 ? {
                     ...c,
-                    duration: Number((c.duration + 5).toFixed(2)),
-                    maxDuration: Math.max(c.maxDuration, c.duration + 5),
+                    duration: Number((c.duration + 6).toFixed(2)),
+                    maxDuration: Math.max(c.maxDuration, c.duration + 6),
                   }
                 : c,
             )
@@ -449,11 +558,17 @@ export default function App() {
       // Immediately play live to the tapped destination so the scene reacts in real time!
       previewUntilRef.current = result.arrivalTime;
       setIsPlaying(true);
-      showToast(
-        `تم تسجيل حركة «${targetActor.name}» إلى ${result.spotLabel} (${formatTimecode(currentTime)} → ${formatTimecode(result.arrivalTime)})`,
-      );
+      if (result.clampedToRoad && targetActor.kind === 'car') {
+        showToast(
+          `تم تثبيت «${targetActor.name}» داخل الشارع (يمنع الصعود فوق الرصيف) → ${result.spotLabel}`,
+        );
+      } else {
+        showToast(
+          `حركة طبيعية لـ «${targetActor.name}» إلى ${result.spotLabel} (${formatTimecode(currentTime)} → ${formatTimecode(result.arrivalTime)})`,
+        );
+      }
     },
-    [project.sceneActors, currentTime, totalDuration, commit, showToast],
+    [project.sceneActors, currentTime, totalDuration, enforceRoadPhysics, commit, showToast],
   );
 
   const handleMoveActorAtCurrentTime = useCallback(
@@ -464,13 +579,15 @@ export default function App() {
         (prev) => ({
           ...prev,
           sceneActors: (prev.sceneActors ?? []).map((a) =>
-            a.id === actorId ? recordActorKeyframe(a, currentTime, x, y) : a,
+            a.id === actorId
+              ? recordActorKeyframe(a, currentTime, x, y, { enforceRoadPhysics })
+              : a,
           ),
         }),
         true,
       );
     },
-    [currentTime, commit],
+    [currentTime, enforceRoadPhysics, commit],
   );
 
   const handleLiveDragStart = useCallback(
@@ -492,6 +609,7 @@ export default function App() {
             ? recordActorKeyframe(a, startT, x, y, {
                 truncateFuture: true,
                 actionLabel: 'بدء تسجيل الحركة بالمس',
+                enforceRoadPhysics,
               })
             : a,
         ),
@@ -525,7 +643,9 @@ export default function App() {
           setProject((prev) => ({
             ...prev,
             sceneActors: (prev.sceneActors ?? []).map((a) =>
-              a.id === cur.actorId ? recordActorKeyframe(a, sampleT, sampleX, sampleY) : a,
+              a.id === cur.actorId
+                ? recordActorKeyframe(a, sampleT, sampleX, sampleY, { enforceRoadPhysics })
+                : a,
             ),
           }));
         }
@@ -541,7 +661,7 @@ export default function App() {
 
       rec.rafId = requestAnimationFrame(step);
     },
-    [project, currentTime, totalDuration, showToast],
+    [project, currentTime, totalDuration, enforceRoadPhysics, showToast],
   );
 
   const handleLiveDragMove = useCallback((actorId: string, x: number, y: number) => {
@@ -568,12 +688,13 @@ export default function App() {
         a.id === actorId
           ? recordActorKeyframe(a, finalT, finalX, finalY, {
               actionLabel: 'مسار مسجل بالمس',
+              enforceRoadPhysics,
             })
           : a,
       ),
     }));
     showToast(`تم تسجيل الحركة في الوقت الفعلي حتى ${formatTimecode(finalT)}`);
-  }, [showToast]);
+  }, [enforceRoadPhysics, showToast]);
 
   const handleUseDesertStationBackdrop = useCallback(() => {
     commit((prev) => ({
@@ -1241,14 +1362,19 @@ export default function App() {
             project={project}
             exportSettings={exportSettings}
             actors={sceneActors}
+            assetLibrary={assetLibrary}
             studioConfig={studioConfig}
             selectedActorId={selectedActorId}
             currentTime={currentTime}
             totalDuration={totalDuration}
             isRecordingMotion={isRecordingMotion}
             onSelectActor={setSelectedActorId}
-            onSpawnCar={(modelId) => handleSpawnActor('car', modelId)}
-            onSpawnPerson={(modelId) => handleSpawnActor('person', modelId)}
+            onSpawnLibraryAsset={handleSpawnLibraryAsset}
+            onCreateLibraryAsset={handleCreateLibraryAsset}
+            onDeleteLibraryAsset={handleDeleteLibraryAsset}
+            onResetAssetLibrary={handleResetAssetLibrary}
+            onExportAssetLibraryFile={handleExportAssetLibraryFile}
+            onImportAssetLibraryFile={handleImportAssetLibraryFile}
             onUpdateActor={(id, patch) =>
               commit(
                 (prev) => ({

@@ -1,10 +1,12 @@
 import {
   ActorKind,
+  AspectRatioId,
   CarModelId,
   PersonModelId,
   SceneActor,
   StudioEaseId,
 } from '../types/editor';
+import { computeTrafficYieldMap, getHighwayCurbs, STATION_APRON_POLYGON } from './roadPhysics';
 import { evaluateActorAtTime, getVaultEntry } from './sceneActors';
 
 export interface ActorRenderOptions {
@@ -15,11 +17,279 @@ export interface ActorRenderOptions {
   tapRipple?: { x: number; y: number; progress: number } | null;
   /** Optional GSAP motion easing curve used when evaluating keyframes */
   motionEase?: StudioEaseId;
+  /** Aspect ratio for true isometric road heading alignment */
+  aspectRatio?: AspectRatioId;
+  /** Draw subtle road lane & curb boundary indicators in edit preview */
+  showRoadGuides?: boolean;
+}
+
+/** Shifts a hex color's luminance cleanly for matte architectural isometric 3-face shading */
+function shadeHex(hex: string, factor: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return hex;
+  const r = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(0, 2), 16) * factor)));
+  const g = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(2, 4), 16) * factor)));
+  const b = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(4, 6), 16) * factor)));
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+interface Vec3 {
+  x: number; // local forward (+front)
+  y: number; // local left-right (+right)
+  z: number; // local vertical (+up)
+}
+
+/**
+ * Projects local 3D vehicle coordinates into orthographic isometric screen coordinates matching
+ * the exact desert gas station illustration camera (`32.7°` highway diagonal, ~35° elevation).
+ */
+function makeIsoProjector(cx: number, cy: number, screenAngleDeg: number, scale: number) {
+  const rad = (screenAngleDeg * Math.PI) / 180;
+  // Convert screen angle into ground-plane azimuth (compensating for isometric vertical foreshortening ~0.62)
+  const sinIso = 0.62;
+  const worldYaw = Math.atan2(Math.sin(rad) / sinIso, Math.cos(rad));
+  const cosY = Math.cos(worldYaw);
+  const sinY = Math.sin(worldYaw);
+
+  const project = (x: number, y: number, z: number): [number, number] => {
+    const wx = x * cosY - y * sinY;
+    const wy = x * sinY + y * cosY;
+    return [cx + wx * scale, cy + wy * sinIso * scale - z * scale];
+  };
+
+  // Exact illustration sun ray (upper-left -> right / slightly down-right, matching building & original car shadow!)
+  const projectShadow = (x: number, y: number, z: number): [number, number] => {
+    const [gx, gy] = project(x, y, 0);
+    return [gx + z * 1.12 * scale, gy + z * 0.2 * scale];
+  };
+
+  // Camera view vector in ground space points roughly toward (0, -1, +0.72) -> dot product for backface culling
+  const isFaceVisible = (nx: number, ny: number, nz: number): boolean => {
+    const wny = nx * sinY + ny * cosY;
+    // Viewer looks from +wy (bottom of screen) & +z (above)
+    return wny * 0.62 + nz * 0.78 > -0.02;
+  };
+
+  return { project, projectShadow, isFaceVisible, worldYaw, cosY, sinY };
+}
+
+interface IsoBoxSpec {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  z0: number;
+  z1: number;
+  topColor: string;
+  sideColor: string;
+  frontColor: string;
+  rearColor?: string;
+  /** Optional sloped top corners (taper cabin roof like the original desert sedan!) */
+  topInsetFront?: number;
+  topInsetRear?: number;
+  topInsetSide?: number;
+  strokeColor?: string;
+}
+
+function drawIsoBox(
+  ctx: CanvasRenderingContext2D,
+  iso: ReturnType<typeof makeIsoProjector>,
+  box: IsoBoxSpec,
+) {
+  const tiF = box.topInsetFront ?? 0;
+  const tiR = box.topInsetRear ?? 0;
+  const tiS = box.topInsetSide ?? 0;
+
+  // 8 vertices: bottom (b0..b3) and top (t0..t3)
+  const b0: Vec3 = { x: box.x0, y: box.y0, z: box.z0 }; // rear-left
+  const b1: Vec3 = { x: box.x1, y: box.y0, z: box.z0 }; // front-left
+  const b2: Vec3 = { x: box.x1, y: box.y1, z: box.z0 }; // front-right
+  const b3: Vec3 = { x: box.x0, y: box.y1, z: box.z0 }; // rear-right
+
+  const t0: Vec3 = { x: box.x0 + tiR, y: box.y0 + tiS, z: box.z1 };
+  const t1: Vec3 = { x: box.x1 - tiF, y: box.y0 + tiS, z: box.z1 };
+  const t2: Vec3 = { x: box.x1 - tiF, y: box.y1 - tiS, z: box.z1 };
+  const t3: Vec3 = { x: box.x0 + tiR, y: box.y1 - tiS, z: box.z1 };
+
+  const faces: Array<{ verts: Vec3[]; normal: [number, number, number]; color: string }> = [
+    // Front (+X)
+    { verts: [b1, b2, t2, t1], normal: [1, 0, 0.15], color: box.frontColor },
+    // Rear (-X)
+    { verts: [b3, b0, t0, t3], normal: [-1, 0, 0.15], color: box.rearColor ?? box.frontColor },
+    // Right/Lower-Left side (+Y)
+    { verts: [b2, b3, t3, t2], normal: [0, 1, 0.12], color: box.sideColor },
+    // Left/Upper-Right side (-Y)
+    { verts: [b0, b1, t1, t0], normal: [0, -1, 0.12], color: shadeHex(box.sideColor, 0.92) },
+    // Top (+Z)
+    { verts: [t0, t1, t2, t3], normal: [0, 0, 1], color: box.topColor },
+  ];
+
+  // Draw visible vertical faces first, then top face last (clean orthographic painter's order!)
+  const stroke = box.strokeColor ?? 'rgba(54, 48, 43, 0.38)';
+  for (const face of faces) {
+    if (!iso.isFaceVisible(face.normal[0], face.normal[1], face.normal[2])) continue;
+    ctx.beginPath();
+    face.verts.forEach((v, idx) => {
+      const [sx, sy] = iso.project(v.x, v.y, v.z);
+      if (idx === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+    ctx.closePath();
+    ctx.fillStyle = face.color;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 0.75;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+}
+
+/** Draws the hard flat dark-charcoal ground shadow cast along the illustration's sun vector */
+function drawIsoGroundShadow(
+  ctx: CanvasRenderingContext2D,
+  iso: ReturnType<typeof makeIsoProjector>,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  height: number,
+) {
+  const basePts: Array<[number, number]> = [
+    iso.project(x0, y0, 0),
+    iso.project(x1, y0, 0),
+    iso.project(x1, y1, 0),
+    iso.project(x0, y1, 0),
+  ];
+  const castPts: Array<[number, number]> = [
+    iso.projectShadow(x0, y0, height),
+    iso.projectShadow(x1, y0, height),
+    iso.projectShadow(x1, y1, height),
+    iso.projectShadow(x0, y1, height),
+  ];
+
+  // Compute convex hull of ground footprint + sun-cast roof silhouette for a razor-sharp architectural shadow
+  const pts = [...basePts, ...castPts];
+  pts.sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] - b[0]));
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+  const lower: Array<[number, number]> = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: Array<[number, number]> = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  const hull = lower.slice(0, -1).concat(upper.slice(0, -1));
+  if (hull.length < 3) return;
+
+  ctx.save();
+  ctx.beginPath();
+  hull.forEach(([px, py], i) => {
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(46, 42, 38, 0.72)';
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Draws crisp isometric wheels with dark charcoal tires and cream-white hubcaps (matching the original car!) */
+function drawIsoWheels(
+  ctx: CanvasRenderingContext2D,
+  iso: ReturnType<typeof makeIsoProjector>,
+  wheelXs: number[],
+  halfW: number,
+  radius: number,
+  scale: number,
+  travelDist: number,
+) {
+  // Determine which side (+Y or -Y) faces the viewer
+  const visibleSideY = iso.isFaceVisible(0, 1, 0) ? halfW + 0.15 : -(halfW + 0.15);
+  const rx = Math.max(1.8, radius * 0.72 * scale);
+  const ry = Math.max(2.2, radius * 0.96 * scale);
+  const spin = travelDist * 0.45;
+
+  for (const wx of wheelXs) {
+    const [sx, sy] = iso.project(wx, visibleSideY, radius * 0.85);
+    ctx.save();
+    ctx.translate(sx, sy);
+
+    // Outer dark charcoal tire
+    ctx.fillStyle = '#36322E';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, -0.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp cream-white hubcap matching the original static desert sedan!
+    ctx.fillStyle = '#EDE7DF';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx * 0.56, ry * 0.56, -0.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle rotating lug mark so wheel motion reads naturally when moving
+    ctx.strokeStyle = '#7E776E';
+    ctx.lineWidth = Math.max(0.6, 0.55 * scale);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(spin) * rx * 0.36, Math.sin(spin) * ry * 0.36);
+    ctx.lineTo(-Math.cos(spin) * rx * 0.36, -Math.sin(spin) * ry * 0.36);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
+/** Draws subtle road lane centerlines & curb boundaries during editor preview (never exported) */
+export function drawRoadPhysicsGuides(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+) {
+  ctx.save();
+  // Highway centerline dashed guide
+  ctx.strokeStyle = 'rgba(0, 202, 224, 0.28)';
+  ctx.lineWidth = 1.25 * (w / 600);
+  ctx.setLineDash([7 * (w / 600), 7 * (w / 600)]);
+  ctx.beginPath();
+  ctx.moveTo(0.03 * w, (getHighwayCurbs(3).laneSeY + getHighwayCurbs(3).laneNwY) * 0.5 * 0.01 * h);
+  ctx.lineTo(0.97 * w, (getHighwayCurbs(97).laneSeY + getHighwayCurbs(97).laneNwY) * 0.5 * 0.01 * h);
+  ctx.stroke();
+
+  // Lower & Upper curb keep-out border highlight
+  ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(255, 196, 102, 0.22)';
+  ctx.lineWidth = 1.1 * (w / 600);
+  ctx.beginPath();
+  ctx.moveTo(0.03 * w, getHighwayCurbs(3).safeBottomY * 0.01 * h);
+  ctx.lineTo(0.97 * w, getHighwayCurbs(97).safeBottomY * 0.01 * h);
+  ctx.stroke();
+
+  // Gas station curved apron drivable outline
+  ctx.strokeStyle = 'rgba(0, 202, 224, 0.2)';
+  ctx.beginPath();
+  STATION_APRON_POLYGON.forEach((pt, idx) => {
+    const px = (pt.x / 100) * w;
+    const py = (pt.y / 100) * h;
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
 }
 
 /**
  * Renders all Scene Studio actors (cars & characters) sorted naturally by Y-depth
- * so foreground actors cleanly pass in front of background actors.
+ * in true orthographic isometric illustration style matching `public/scenes/desert-station.jpg`.
  */
 export function renderSceneActors(
   ctx: CanvasRenderingContext2D,
@@ -33,6 +303,11 @@ export function renderSceneActors(
 
   const showGuides = Boolean(options?.showGuides);
   const selectedId = options?.selectedActorId ?? null;
+  const aspectRatio = options?.aspectRatio ?? '3:4';
+
+  if (showGuides && options?.showRoadGuides) {
+    drawRoadPhysicsGuides(ctx, w, h);
+  }
 
   // 1. Draw motion path trajectories first (underneath actors) in editor preview mode
   if (showGuides) {
@@ -41,49 +316,61 @@ export function renderSceneActors(
       drawActorMotionPath(ctx, w, h, actor, actor.id === selectedId);
     }
 
-    // Draw tap destination ripple if active
     if (options?.tapRipple) {
       const { x, y, progress } = options.tapRipple;
       const rx = (x / 100) * w;
       const ry = (y / 100) * h;
-      const radius = (10 + progress * 28) * (w / 720);
+      const radius = (8 + progress * 24) * (w / 600);
       ctx.save();
       ctx.strokeStyle = `rgba(0, 202, 224, ${Math.max(0, 1 - progress)})`;
-      ctx.lineWidth = 2.5 * (w / 720);
+      ctx.lineWidth = 2.2 * (w / 600);
       ctx.beginPath();
       ctx.arc(rx, ry, radius, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.fillStyle = `rgba(0, 202, 224, ${Math.max(0, 0.7 - progress * 0.7)})`;
       ctx.beginPath();
-      ctx.arc(rx, ry, 4.5 * (w / 720), 0, Math.PI * 2);
+      ctx.arc(rx, ry, 4 * (w / 600), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
   }
 
-  // 2. Evaluate all visible actors and depth-sort by vertical screen Y
+  // 2. Evaluate all visible actors, apply vehicle-to-vehicle traffic yielding & depth-sort by Y
   const evaluated = actors
     .map((actor) => ({
       actor,
-      pose: evaluateActorAtTime(actor, currentTime, options?.motionEase),
+      pose: evaluateActorAtTime(actor, currentTime, options?.motionEase, aspectRatio),
     }))
     .filter((entry) => entry.pose.visible)
     .sort((a, b) => a.pose.y - b.pose.y);
 
-  // 3. Render each actor with matching desert-station minimalist shading & ground shadow
+  const yieldMap = computeTrafficYieldMap(
+    evaluated.map((e) => ({
+      actor: e.actor,
+      x: e.pose.x,
+      y: e.pose.y,
+      angleDeg: e.pose.angleDeg,
+      isMoving: e.pose.isMoving,
+    })),
+  );
+
+  // 3. Render each actor matching exact desert-station scale & architectural lighting
   for (const { actor, pose } of evaluated) {
     const cx = (pose.x / 100) * w;
     const cy = (pose.y / 100) * h;
     const isSelected = showGuides && actor.id === selectedId;
-    const unit = (Math.min(w, h) / 720) * actor.scale;
+    const depthPerspective = 0.92 + (pose.y / 100) * 0.16;
+    const unit = (Math.min(w, h) / 600) * actor.scale * depthPerspective;
+    const traffic = yieldMap.get(actor.id);
+    const isBraking = pose.isBraking || Boolean(traffic?.isYielding);
 
     if (isSelected) {
-      drawSelectionRing(ctx, cx, cy, actor.kind === 'car' ? 32 * unit : 18 * unit, currentTime);
+      drawSelectionRing(ctx, cx, cy, actor.kind === 'car' ? 24 * unit : 13 * unit, currentTime);
     }
 
     if (actor.kind === 'car') {
-      drawMinimalistCar(
+      drawIsometricArchitecturalCar(
         ctx,
         cx,
         cy,
@@ -93,10 +380,12 @@ export function renderSceneActors(
         actor.accentColor,
         pose.angleDeg,
         pose.isMoving,
+        isBraking,
+        pose.travelDist,
         currentTime,
       );
     } else {
-      drawMinimalistPerson(
+      drawIsometricPerson(
         ctx,
         cx,
         cy,
@@ -111,7 +400,7 @@ export function renderSceneActors(
     }
 
     if (isSelected) {
-      drawActorBadge(ctx, cx, cy - (actor.kind === 'car' ? 28 : 34) * unit, actor.name, w / 720);
+      drawActorBadge(ctx, cx, cy - (actor.kind === 'car' ? 22 : 28) * unit, actor.name, w / 600);
     }
   }
 }
@@ -124,7 +413,7 @@ function drawActorMotionPath(
   isSelected: boolean,
 ) {
   const kfs = actor.keyframes;
-  const scale = w / 720;
+  const scale = w / 600;
 
   ctx.save();
   ctx.beginPath();
@@ -135,17 +424,15 @@ function drawActorMotionPath(
     else ctx.lineTo(px, py);
   });
 
-  ctx.strokeStyle = isSelected ? 'rgba(0, 202, 224, 0.92)' : 'rgba(255, 255, 255, 0.32)';
-  ctx.lineWidth = (isSelected ? 2.6 : 1.5) * scale;
-  ctx.setLineDash([7 * scale, 5 * scale]);
+  ctx.strokeStyle = isSelected ? 'rgba(0, 202, 224, 0.92)' : 'rgba(255, 255, 255, 0.3)';
+  ctx.lineWidth = (isSelected ? 2.2 : 1.3) * scale;
+  ctx.setLineDash([6 * scale, 4.5 * scale]);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Draw directional arrows & waypoint dots for the selected actor
   if (isSelected) {
-    // Thin out dense live-drag keyframes when drawing waypoint dots
     const stride = kfs.length > 14 ? Math.ceil(kfs.length / 10) : 1;
     for (let i = 0; i < kfs.length; i += stride) {
       const kf = kfs[i];
@@ -154,19 +441,17 @@ function drawActorMotionPath(
 
       ctx.fillStyle = i === 0 ? '#FFFFFF' : '#00CAE0';
       ctx.strokeStyle = '#0A1A1E';
-      ctx.lineWidth = 1.6 * scale;
+      ctx.lineWidth = 1.4 * scale;
       ctx.beginPath();
-      ctx.arc(px, py, (i === kfs.length - 1 ? 5 : 3.6) * scale, 0, Math.PI * 2);
+      ctx.arc(px, py, (i === kfs.length - 1 ? 4.4 : 3.2) * scale, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Draw directional chevron midpoint to next waypoint
       if (i + stride < kfs.length) {
         const next = kfs[i + stride];
         const nx = (next.x / 100) * w;
         const ny = (next.y / 100) * h;
-        const dist = Math.hypot(nx - px, ny - py);
-        if (dist > 34 * scale) {
+        if (Math.hypot(nx - px, ny - py) > 28 * scale) {
           const mx = (px + nx) / 2;
           const my = (py + ny) / 2;
           const ang = Math.atan2(ny - py, nx - px);
@@ -175,9 +460,9 @@ function drawActorMotionPath(
           ctx.rotate(ang);
           ctx.fillStyle = '#00CAE0';
           ctx.beginPath();
-          ctx.moveTo(5 * scale, 0);
-          ctx.lineTo(-4 * scale, -4 * scale);
-          ctx.lineTo(-4 * scale, 4 * scale);
+          ctx.moveTo(4.5 * scale, 0);
+          ctx.lineTo(-3.5 * scale, -3.5 * scale);
+          ctx.lineTo(-3.5 * scale, 3.5 * scale);
           ctx.closePath();
           ctx.fill();
           ctx.restore();
@@ -196,13 +481,13 @@ function drawSelectionRing(
   radius: number,
   time: number,
 ) {
-  const pulse = 1 + Math.sin(time * 5) * 0.06;
+  const pulse = 1 + Math.sin(time * 4) * 0.05;
   ctx.save();
   ctx.strokeStyle = '#00CAE0';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([5, 4]);
+  ctx.lineWidth = 1.8;
+  ctx.setLineDash([4.5, 3.5]);
   ctx.beginPath();
-  ctx.ellipse(cx, cy + radius * 0.12, radius * pulse, radius * 0.58 * pulse, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy + radius * 0.1, radius * pulse, radius * 0.54 * pulse, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
@@ -216,19 +501,19 @@ function drawActorBadge(
   scale: number,
 ) {
   ctx.save();
-  const fontSize = Math.max(10, Math.round(11 * scale));
+  const fontSize = Math.max(9.5, Math.round(10.5 * scale));
   ctx.font = `600 ${fontSize}px "IBM Plex Sans Arabic", sans-serif`;
-  const padX = 7 * scale;
+  const padX = 6.5 * scale;
   const w = ctx.measureText(label).width + padX * 2;
-  const h = fontSize + 7 * scale;
+  const h = fontSize + 6.5 * scale;
   const x = cx - w / 2;
   const y = topY - h;
 
   ctx.fillStyle = 'rgba(14, 18, 22, 0.85)';
   ctx.strokeStyle = 'rgba(0, 202, 224, 0.85)';
-  ctx.lineWidth = 1.2 * scale;
+  ctx.lineWidth = 1.1 * scale;
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 6 * scale);
+  ctx.roundRect(x, y, w, h, 5.5 * scale);
   ctx.fill();
   ctx.stroke();
 
@@ -240,10 +525,11 @@ function drawActorBadge(
 }
 
 /**
- * Draws minimalist isometric-feel desert editorial cars aligned to their driving heading.
- * Matches the lighting & architectural clean lines of the attached desert gas station art.
+ * Draws TRUE orthographic isometric architectural vehicles matching the EXACT aesthetic,
+ * proportions, pale side windows, cream hubcaps & sharp flat directional charcoal shadow
+ * of the original highway car in `public/scenes/desert-station.jpg`!
  */
-function drawMinimalistCar(
+export function drawIsometricArchitecturalCar(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -253,204 +539,322 @@ function drawMinimalistCar(
   accent: string,
   angleDeg: number,
   isMoving: boolean,
+  isBraking: boolean,
+  travelDist: number,
   time: number,
 ) {
-  const rad = (angleDeg * Math.PI) / 180;
-  const bounce = isMoving ? Math.sin(time * 28) * 0.65 * unit : 0;
+  // Subtle micro suspension feel (NOT cartoonish bounce!)
+  const settle = isMoving ? Math.sin(travelDist * 1.4) * 0.25 * unit : 0;
+  // Base scale calibrated so sedan total length ≈ 42px on 600x800 (matching the original 55px car on 736x981!)
+  const isoScale = 1.58 * unit;
+  const iso = makeIsoProjector(cx, cy + settle, angleDeg, isoScale);
 
-  ctx.save();
-  ctx.translate(cx, cy + bounce);
-
-  // Warm isometric ground shadow angled down-right (matching gas station canopy shadow)
-  ctx.save();
-  ctx.translate(6 * unit, 5.5 * unit);
-  ctx.rotate(rad);
-  ctx.fillStyle = 'rgba(42, 38, 34, 0.34)';
-  const shadowL = modelId === 'moto' ? 16 * unit : modelId === 'van' || modelId === 'pickup' ? 28 * unit : 25 * unit;
-  const shadowW = modelId === 'moto' ? 6.5 * unit : 13.5 * unit;
-  ctx.beginPath();
-  ctx.roundRect(-shadowL, -shadowW, shadowL * 2, shadowW * 2, 5 * unit);
-  ctx.fill();
-  ctx.restore();
-
-  ctx.rotate(rad);
+  const topCol = primary;
+  const sideCol = shadeHex(primary, 0.87);
+  const frontCol = shadeHex(primary, 0.74);
+  const rearCol = shadeHex(primary, 0.78);
+  const glassSide = '#DCE2E6'; // Exact pale sky-grey side glass of original car!
+  const glassFront = '#9CA6AD'; // Exact muted dusty-slate front windshield of original car!
 
   if (modelId === 'moto') {
-    // Motorcycle chassis + wheels + rider
-    ctx.fillStyle = '#222224';
+    drawIsoGroundShadow(ctx, iso, -9, 9, -3.2, 3.2, 7.5);
+    drawIsoWheels(ctx, iso, [-6.5, 6.5], 1.2, 2.3, isoScale, travelDist);
+    // Bike chassis
+    drawIsoBox(ctx, iso, {
+      x0: -7.5, x1: 7.5, y0: -2.0, y1: 2.0, z0: 1.8, z1: 4.8,
+      topColor: topCol, sideColor: sideCol, frontColor: frontCol,
+    });
+    // Rider torso & helmet
+    drawIsoBox(ctx, iso, {
+      x0: -3.2, x1: 1.8, y0: -2.2, y1: 2.2, z0: 4.8, z1: 9.2,
+      topColor: accent, sideColor: shadeHex(accent, 0.86), frontColor: shadeHex(accent, 0.75),
+    });
+    const [hx, hy] = iso.project(-0.4, 0, 10.8);
+    ctx.fillStyle = '#EFEBE3';
+    ctx.strokeStyle = 'rgba(48,43,39,0.5)';
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.roundRect(-16 * unit, -3 * unit, 9 * unit, 6 * unit, 2 * unit);
-    ctx.roundRect(7 * unit, -3 * unit, 9 * unit, 6 * unit, 2 * unit);
+    ctx.arc(hx, hy, 2.5 * isoScale, 0, Math.PI * 2);
     ctx.fill();
-
-    // Body frame
-    ctx.fillStyle = primary;
-    ctx.beginPath();
-    ctx.roundRect(-11 * unit, -4.2 * unit, 22 * unit, 8.4 * unit, 4 * unit);
-    ctx.fill();
-
-    // Handlebars
-    ctx.strokeStyle = '#E6E2DA';
-    ctx.lineWidth = 1.8 * unit;
-    ctx.beginPath();
-    ctx.moveTo(6 * unit, -7.5 * unit);
-    ctx.lineTo(6 * unit, 7.5 * unit);
     ctx.stroke();
-
-    // Rider helmet & jacket
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.ellipse(-2 * unit, 0, 5.5 * unit, 5 * unit, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#EFECE6';
-    ctx.beginPath();
-    ctx.arc(0, 0, 3.6 * unit, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Headlight beam
-    if (isMoving) {
-      ctx.fillStyle = 'rgba(255, 245, 195, 0.28)';
-      ctx.beginPath();
-      ctx.moveTo(15 * unit, -2 * unit);
-      ctx.lineTo(36 * unit, -9 * unit);
-      ctx.lineTo(36 * unit, 9 * unit);
-      ctx.lineTo(15 * unit, 2 * unit);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.restore();
     return;
   }
 
-  const len = modelId === 'van' || modelId === 'pickup' ? 27 * unit : modelId === 'sport' ? 25 * unit : 24 * unit;
-  const halfW = modelId === 'van' ? 12.5 * unit : 11.5 * unit;
+  // Exact proportions per vehicle archetype (all fitting cleanly inside 1 highway lane!)
+  const halfL =
+    modelId === 'truck'
+      ? 16.5
+      : modelId === 'van' || modelId === 'pickup'
+        ? 14.2
+        : modelId === 'suv'
+          ? 13.8
+          : modelId === 'sport'
+            ? 13.4
+            : 13.2; // sedan & police exact sibling length of original car
+  const halfW =
+    modelId === 'truck' ? 5.8 : modelId === 'van' || modelId === 'suv' ? 5.4 : 5.1;
+  const bodyH =
+    modelId === 'truck' ? 4.4 : modelId === 'sport' ? 3.5 : modelId === 'suv' ? 4.8 : 4.2;
+  const roofTopZ =
+    modelId === 'truck'
+      ? 11.4
+      : modelId === 'van'
+        ? 9.2
+        : modelId === 'suv'
+          ? 8.8
+          : modelId === 'sport'
+            ? 6.6
+            : 7.6;
 
-  // Wheels peeking slightly at sides
-  ctx.fillStyle = '#242321';
-  const wheelOffset = len * 0.56;
-  ctx.fillRect(-wheelOffset - 4 * unit, -halfW - 1.5 * unit, 8 * unit, 3 * unit);
-  ctx.fillRect(wheelOffset - 4 * unit, -halfW - 1.5 * unit, 8 * unit, 3 * unit);
-  ctx.fillRect(-wheelOffset - 4 * unit, halfW - 1.5 * unit, 8 * unit, 3 * unit);
-  ctx.fillRect(wheelOffset - 4 * unit, halfW - 1.5 * unit, 8 * unit, 3 * unit);
+  // 1. Sharp flat dark-charcoal ground shadow matching the desert station artwork
+  drawIsoGroundShadow(ctx, iso, -halfL, halfL, -halfW, halfW, roofTopZ * 0.88);
 
-  // Lower body shell (with darker architectural trim outline)
-  ctx.fillStyle = primary;
-  ctx.strokeStyle = 'rgba(42, 38, 34, 0.65)';
-  ctx.lineWidth = 1.2 * unit;
-  ctx.beginPath();
-  ctx.roundRect(-len, -halfW, len * 2, halfW * 2, (modelId === 'sport' ? 7 : 5) * unit);
-  ctx.fill();
-  ctx.stroke();
+  // 2. Lower body shell
+  drawIsoBox(ctx, iso, {
+    x0: -halfL,
+    x1: halfL,
+    y0: -halfW,
+    y1: halfW,
+    z0: 1.5,
+    z1: 1.5 + bodyH,
+    topColor: topCol,
+    sideColor: sideCol,
+    frontColor: frontCol,
+    rearColor: rearCol,
+  });
 
-  // Subtle top bevel highlight
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-  ctx.beginPath();
-  ctx.roundRect(-len + 2 * unit, -halfW + 1.5 * unit, len * 2 - 4 * unit, halfW * 0.8, 3 * unit);
-  ctx.fill();
-
-  // Model-specific roof, cabin, windshields & details
-  if (modelId === 'pickup') {
-    // Cargo bed in rear
-    ctx.fillStyle = '#383A3B';
-    ctx.beginPath();
-    ctx.roundRect(-len + 3 * unit, -halfW + 2.5 * unit, len * 0.78, (halfW - 2.5 * unit) * 2, 2.5 * unit);
-    ctx.fill();
-    // Forward cabin
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.roundRect(-2 * unit, -halfW + 2.2 * unit, 13 * unit, (halfW - 2.2 * unit) * 2, 3 * unit);
-    ctx.fill();
-    ctx.fillStyle = '#263138';
-    ctx.fillRect(8 * unit, -halfW + 3 * unit, 4 * unit, (halfW - 3 * unit) * 2);
+  // 3. Archetype-specific upper cabin / cargo / roof details
+  if (modelId === 'truck') {
+    // Tall architectural cargo container box (rear 70%)
+    drawIsoBox(ctx, iso, {
+      x0: -halfL + 0.4,
+      x1: 5.5,
+      y0: -halfW + 0.2,
+      y1: halfW - 0.2,
+      z0: 1.5 + bodyH,
+      z1: roofTopZ,
+      topColor: topCol,
+      sideColor: shadeHex(topCol, 0.88),
+      frontColor: shadeHex(topCol, 0.78),
+    });
+    // Accent horizontal stripe along cargo side
+    drawIsoBox(ctx, iso, {
+      x0: -halfL + 0.3,
+      x1: 5.6,
+      y0: -halfW,
+      y1: halfW + 0.08,
+      z0: 6.4,
+      z1: 7.6,
+      topColor: accent,
+      sideColor: accent,
+      frontColor: shadeHex(accent, 0.85),
+    });
+    // Forward cab-over driver cabin
+    drawIsoBox(ctx, iso, {
+      x0: 6.2,
+      x1: halfL - 0.3,
+      y0: -halfW + 0.4,
+      y1: halfW - 0.4,
+      z0: 1.5 + bodyH,
+      z1: 9.6,
+      topColor: accent,
+      sideColor: glassSide,
+      frontColor: glassFront,
+      topInsetFront: 0.9,
+      topInsetSide: 0.3,
+    });
+    // Cab roof cap
+    drawIsoBox(ctx, iso, {
+      x0: 6.4,
+      x1: halfL - 1.1,
+      y0: -halfW + 0.7,
+      y1: halfW - 0.7,
+      z0: 9.4,
+      z1: 10.0,
+      topColor: accent,
+      sideColor: shadeHex(accent, 0.86),
+      frontColor: shadeHex(accent, 0.78),
+    });
+  } else if (modelId === 'pickup') {
+    // Open recessed dark cargo bed at rear
+    drawIsoBox(ctx, iso, {
+      x0: -halfL + 1.0,
+      x1: -1.5,
+      y0: -halfW + 0.9,
+      y1: halfW - 0.9,
+      z0: 1.5 + bodyH - 0.2,
+      z1: 1.5 + bodyH + 0.35,
+      topColor: '#504C47',
+      sideColor: '#3E3B37',
+      frontColor: '#3E3B37',
+    });
+    // Compact wooden supply crate in the bed
+    drawIsoBox(ctx, iso, {
+      x0: -halfL + 2.8,
+      x1: -6.2,
+      y0: -2.6,
+      y1: 2.6,
+      z0: 1.5 + bodyH + 0.2,
+      z1: 1.5 + bodyH + 2.3,
+      topColor: '#C59E72',
+      sideColor: '#A6835C',
+      frontColor: '#8B6D4C',
+    });
+    // Forward crew cabin greenhouse + roof
+    drawIsoBox(ctx, iso, {
+      x0: -1.2,
+      x1: 7.4,
+      y0: -halfW + 0.55,
+      y1: halfW - 0.55,
+      z0: 1.5 + bodyH,
+      z1: 8.1,
+      topColor: topCol,
+      sideColor: glassSide,
+      frontColor: glassFront,
+      topInsetFront: 1.8,
+      topInsetRear: 0.5,
+      topInsetSide: 0.45,
+    });
   } else if (modelId === 'van') {
-    // Two-tone camper roof
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.roundRect(-len + 4 * unit, -halfW + 2.4 * unit, len * 1.55, (halfW - 2.4 * unit) * 2, 3.5 * unit);
-    ctx.fill();
-    // Front windshield
-    ctx.fillStyle = '#2A353D';
-    ctx.beginPath();
-    ctx.roundRect(len - 9.5 * unit, -halfW + 2.6 * unit, 5.5 * unit, (halfW - 2.6 * unit) * 2, 2 * unit);
-    ctx.fill();
-    // Roof luggage bars
-    ctx.strokeStyle = 'rgba(60, 65, 70, 0.45)';
-    ctx.lineWidth = 1.2 * unit;
-    ctx.beginPath();
-    ctx.moveTo(-14 * unit, -halfW + 4.5 * unit);
-    ctx.lineTo(-14 * unit, halfW - 4.5 * unit);
-    ctx.moveTo(-4 * unit, -halfW + 4.5 * unit);
-    ctx.lineTo(-4 * unit, halfW - 4.5 * unit);
-    ctx.stroke();
+    // Full-length camper van greenhouse + two-tone roof cap
+    drawIsoBox(ctx, iso, {
+      x0: -halfL + 0.9,
+      x1: halfL - 1.2,
+      y0: -halfW + 0.45,
+      y1: halfW - 0.45,
+      z0: 1.5 + bodyH,
+      z1: roofTopZ - 0.7,
+      topColor: accent,
+      sideColor: glassSide,
+      frontColor: glassFront,
+      topInsetFront: 1.5,
+      topInsetRear: 0.6,
+      topInsetSide: 0.35,
+    });
+    drawIsoBox(ctx, iso, {
+      x0: -halfL + 1.5,
+      x1: halfL - 2.6,
+      y0: -halfW + 0.8,
+      y1: halfW - 0.8,
+      z0: roofTopZ - 0.7,
+      z1: roofTopZ,
+      topColor: accent,
+      sideColor: shadeHex(accent, 0.88),
+      frontColor: shadeHex(accent, 0.8),
+    });
+  } else if (modelId === 'suv') {
+    // Tall boxy 4x4 SUV cabin extending to rear
+    drawIsoBox(ctx, iso, {
+      x0: -halfL + 1.2,
+      x1: 6.2,
+      y0: -halfW + 0.5,
+      y1: halfW - 0.5,
+      z0: 1.5 + bodyH,
+      z1: roofTopZ,
+      topColor: topCol,
+      sideColor: glassSide,
+      frontColor: glassFront,
+      topInsetFront: 1.9,
+      topInsetRear: 0.7,
+      topInsetSide: 0.4,
+    });
+    // Subtle roof rail rack
+    drawIsoBox(ctx, iso, {
+      x0: -halfL + 2.8,
+      x1: 3.4,
+      y0: -3.2,
+      y1: 3.2,
+      z0: roofTopZ,
+      z1: roofTopZ + 0.6,
+      topColor: accent,
+      sideColor: shadeHex(accent, 0.85),
+      frontColor: shadeHex(accent, 0.75),
+    });
   } else {
-    // Sedan / Sport / Police cabin + front & rear glass
-    const glassBack = modelId === 'sport' ? -13 * unit : -14 * unit;
-    const glassFront = modelId === 'sport' ? 12 * unit : 11 * unit;
-    ctx.fillStyle = '#29323A';
-    ctx.beginPath();
-    ctx.roundRect(glassBack, -halfW + 2.4 * unit, glassFront - glassBack, (halfW - 2.4 * unit) * 2, 3.5 * unit);
-    ctx.fill();
+    // Classic Sedan / Sport Coupe / Police Patrol — matching the exact original desert sedan geometry!
+    const cabBack = modelId === 'sport' ? -7.6 : -7.4;
+    const cabFront = modelId === 'sport' ? 5.6 : 6.0;
+    drawIsoBox(ctx, iso, {
+      x0: cabBack,
+      x1: cabFront,
+      y0: -halfW + 0.55,
+      y1: halfW - 0.55,
+      z0: 1.5 + bodyH,
+      z1: roofTopZ,
+      topColor: modelId === 'police' ? accent : topCol,
+      sideColor: glassSide,
+      frontColor: glassFront,
+      rearColor: '#AAB2B8',
+      topInsetFront: 2.2,
+      topInsetRear: 1.6,
+      topInsetSide: 0.45,
+    });
 
-    // Roof cap
-    ctx.fillStyle = modelId === 'police' ? accent : primary;
-    ctx.beginPath();
-    ctx.roundRect(glassBack + 4.5 * unit, -halfW + 3.4 * unit, glassFront - glassBack - 10 * unit, (halfW - 3.4 * unit) * 2, 2.5 * unit);
-    ctx.fill();
-
-    // Racing stripe for sport car
     if (modelId === 'sport') {
-      ctx.fillStyle = 'rgba(255, 248, 240, 0.72)';
-      ctx.fillRect(-len + 1.5 * unit, -1.6 * unit, len * 2 - 3 * unit, 3.2 * unit);
-    }
-
-    // Police emergency roof lightbar
-    if (modelId === 'police') {
-      const flash = Math.floor(time * 7) % 2 === 0;
-      ctx.fillStyle = flash ? '#00D8FF' : '#005A70';
-      ctx.fillRect(-1.5 * unit, -6 * unit, 3.2 * unit, 5.5 * unit);
-      ctx.fillStyle = !flash ? '#FF4B4B' : '#701E1E';
-      ctx.fillRect(-1.5 * unit, 0.5 * unit, 3.2 * unit, 5.5 * unit);
-      if (isMoving) {
-        ctx.fillStyle = flash ? 'rgba(0, 216, 255, 0.25)' : 'rgba(255, 75, 75, 0.25)';
-        ctx.beginPath();
-        ctx.arc(0, 0, 14 * unit, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Sleek rear wing
+      drawIsoBox(ctx, iso, {
+        x0: -halfL + 0.5,
+        x1: -halfL + 2.4,
+        y0: -halfW + 0.4,
+        y1: halfW - 0.4,
+        z0: 1.5 + bodyH + 0.9,
+        z1: 1.5 + bodyH + 1.5,
+        topColor: accent,
+        sideColor: shadeHex(accent, 0.85),
+        frontColor: shadeHex(accent, 0.75),
+      });
+    } else if (modelId === 'police') {
+      // Compact red/blue desert patrol roof lightbar
+      const flash = Math.floor(time * 6) % 2 === 0;
+      drawIsoBox(ctx, iso, {
+        x0: -1.8, x1: 0.6, y0: -2.6, y1: 0, z0: roofTopZ, z1: roofTopZ + 1.0,
+        topColor: flash ? '#3AD8FF' : '#266C85',
+        sideColor: flash ? '#22BBE6' : '#1E5568',
+        frontColor: flash ? '#5CE4FF' : '#266C85',
+      });
+      drawIsoBox(ctx, iso, {
+        x0: -1.8, x1: 0.6, y0: 0, y1: 2.6, z0: roofTopZ, z1: roofTopZ + 1.0,
+        topColor: !flash ? '#FF5252' : '#852D2D',
+        sideColor: !flash ? '#E03B3B' : '#6A2222',
+        frontColor: !flash ? '#FF6B6B' : '#852D2D',
+      });
     }
   }
 
-  // Headlights (front = +len) and Taillights (rear = -len)
-  ctx.fillStyle = '#FFF4C8';
-  ctx.fillRect(len - 2.2 * unit, -halfW + 2.2 * unit, 2.2 * unit, 4 * unit);
-  ctx.fillRect(len - 2.2 * unit, halfW - 6.2 * unit, 2.2 * unit, 4 * unit);
+  // 4. Crisp isometric wheels with dark tires & cream-white hubcaps (exact signature of original car!)
+  const wheelXs =
+    modelId === 'truck'
+      ? [-halfL + 4.2, -halfL + 8.0, halfL - 3.6]
+      : [-halfL + 3.8, halfL - 3.8];
+  drawIsoWheels(ctx, iso, wheelXs, halfW, modelId === 'truck' ? 2.4 : 2.1, isoScale, travelDist);
 
-  ctx.fillStyle = isMoving ? '#FF5247' : '#B83C34';
-  ctx.fillRect(-len, -halfW + 2.2 * unit, 2 * unit, 4 * unit);
-  ctx.fillRect(-len, halfW - 6.2 * unit, 2 * unit, 4 * unit);
-
-  // Soft headlight glow cone while moving
-  if (isMoving) {
-    const grd = ctx.createLinearGradient(len, 0, len + 26 * unit, 0);
-    grd.addColorStop(0, 'rgba(255, 246, 200, 0.26)');
-    grd.addColorStop(1, 'rgba(255, 246, 200, 0)');
-    ctx.fillStyle = grd;
+  // 5. Subtle architectural headlights & realistic red brake lights when slowing/yielding!
+  for (const side of [-1, 1]) {
+    const [hx, hy] = iso.project(halfL + 0.1, side * (halfW - 1.4), 2.9);
+    ctx.fillStyle = isMoving ? '#FFF4CE' : '#EAE3CF';
     ctx.beginPath();
-    ctx.moveTo(len, -halfW + 2 * unit);
-    ctx.lineTo(len + 26 * unit, -halfW - 5 * unit);
-    ctx.lineTo(len + 26 * unit, halfW + 5 * unit);
-    ctx.lineTo(len, halfW - 2 * unit);
-    ctx.closePath();
+    ctx.arc(hx, hy, 1.05 * isoScale, 0, Math.PI * 2);
     ctx.fill();
-  }
 
-  ctx.restore();
+    const [tx, ty] = iso.project(-halfL - 0.1, side * (halfW - 1.4), 3.0);
+    ctx.fillStyle = isBraking ? '#FF3B30' : '#A9463E';
+    ctx.beginPath();
+    ctx.arc(tx, ty, (isBraking ? 1.35 : 0.95) * isoScale, 0, Math.PI * 2);
+    ctx.fill();
+    if (isBraking) {
+      ctx.fillStyle = 'rgba(255, 59, 48, 0.32)';
+      ctx.beginPath();
+      ctx.arc(tx, ty, 3.2 * isoScale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 /**
- * Draws minimalist stylized isometric characters with animated walking stride & props.
+ * Draws minimalist architectural isometric pedestrians calibrated to the desert gas station scale
+ * (human height ≈ 1.75m relative to the 1.45m tall sedan, casting the exact same flat dark shadow!).
  */
-function drawMinimalistPerson(
+export function drawIsometricPerson(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -464,102 +868,102 @@ function drawMinimalistPerson(
 ) {
   const facingLeft = Math.cos((angleDeg * Math.PI) / 180) < 0;
   const stride = isMoving ? Math.sin(walkPhase) : 0;
-  const bob = isMoving ? Math.abs(Math.cos(walkPhase)) * 2.1 * unit : 0;
+  const bob = isMoving ? Math.abs(Math.cos(walkPhase)) * 1.1 * unit : 0;
+  const s = 0.78 * unit; // True architectural scale relative to the cars & station door!
 
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Warm diagonal ground shadow matching the desert station artwork
-  ctx.fillStyle = 'rgba(42, 38, 34, 0.34)';
+  // Exact matching flat dark charcoal architectural shadow cast right / slightly down-right!
+  ctx.save();
+  ctx.fillStyle = 'rgba(46, 42, 38, 0.68)';
   ctx.beginPath();
-  ctx.ellipse(6.5 * unit, 3 * unit, 9.5 * unit, 4.2 * unit, 0.22, 0, Math.PI * 2);
+  ctx.moveTo(-2.5 * s, 0.5 * s);
+  ctx.lineTo(2.5 * s, -0.5 * s);
+  ctx.lineTo(22 * s, 4.2 * s);
+  ctx.lineTo(17 * s, 6.0 * s);
+  ctx.closePath();
   ctx.fill();
+  ctx.restore();
 
   ctx.scale(facingLeft ? -1 : 1, 1);
 
-  // Legs with natural walking swing
+  // Legs with calm natural human stride
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 3.2 * unit;
+  ctx.lineWidth = 2.8 * s;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(-1.8 * unit, -9 * unit - bob);
-  ctx.lineTo((-1.8 + stride * 5) * unit, 0);
-  ctx.moveTo(1.8 * unit, -9 * unit - bob);
-  ctx.lineTo((1.8 - stride * 5) * unit, 0);
+  ctx.moveTo(-1.4 * s, -9 * s - bob);
+  ctx.lineTo((-1.4 + stride * 4.2) * s, 0);
+  ctx.moveTo(1.4 * s, -9 * s - bob);
+  ctx.lineTo((1.4 - stride * 4.2) * s, 0);
   ctx.stroke();
 
   // Back arm
-  ctx.strokeStyle = primary;
-  ctx.lineWidth = 2.6 * unit;
+  ctx.strokeStyle = shadeHex(primary, 0.85);
+  ctx.lineWidth = 2.2 * s;
   ctx.beginPath();
-  ctx.moveTo(0, -19 * unit - bob);
-  ctx.lineTo((-stride * 5 - 3) * unit, -12 * unit - bob);
+  ctx.moveTo(0, -18 * s - bob);
+  ctx.lineTo((-stride * 4 - 2.4) * s, -11.5 * s - bob);
   ctx.stroke();
 
-  // Torso / Jacket
+  // Torso jacket (matte architectural palette)
   ctx.fillStyle = primary;
-  ctx.strokeStyle = 'rgba(32, 28, 25, 0.55)';
-  ctx.lineWidth = 0.9 * unit;
+  ctx.strokeStyle = 'rgba(46, 42, 38, 0.45)';
+  ctx.lineWidth = 0.8 * s;
   ctx.beginPath();
-  ctx.roundRect(-5.2 * unit, -22 * unit - bob, 10.4 * unit, 13.5 * unit, 3.8 * unit);
+  ctx.roundRect(-4.4 * s, -20.5 * s - bob, 8.8 * s, 12.2 * s, 3.2 * s);
   ctx.fill();
   ctx.stroke();
 
-  // Front arm + character-specific prop
-  const handX = (stride * 5 + 3.8) * unit;
-  const handY = -11.5 * unit - bob;
+  // Front arm + prop
+  const handX = (stride * 4 + 3.2) * s;
+  const handY = -11 * s - bob;
   ctx.strokeStyle = primary;
-  ctx.lineWidth = 2.6 * unit;
+  ctx.lineWidth = 2.2 * s;
   ctx.beginPath();
-  ctx.moveTo(1.5 * unit, -19 * unit - bob);
+  ctx.moveTo(1.2 * s, -18 * s - bob);
   ctx.lineTo(handX, handY);
   ctx.stroke();
 
   if (modelId === 'traveler') {
-    // Rolling suitcase
-    ctx.fillStyle = '#8C5E44';
+    ctx.fillStyle = '#8F6449';
     ctx.beginPath();
-    ctx.roundRect(handX - 2 * unit, handY, 7.5 * unit, 9.5 * unit, 1.8 * unit);
+    ctx.roundRect(handX - 1.5 * s, handY, 6.2 * s, 8 * s, 1.5 * s);
     ctx.fill();
   } else if (modelId === 'photographer') {
-    // Camera in front
-    ctx.fillStyle = '#1F2328';
-    ctx.fillRect(4 * unit, -18 * unit - bob, 5.5 * unit, 4 * unit);
-    ctx.fillStyle = '#00CAE0';
-    ctx.beginPath();
-    ctx.arc(8.2 * unit, -16 * unit - bob, 1.2 * unit, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = '#2A2D32';
+    ctx.fillRect(3.2 * s, -17 * s - bob, 4.8 * s, 3.4 * s);
   }
 
   // Head
-  ctx.fillStyle = modelId === 'biker' ? '#24272E' : '#EAC5A4';
+  ctx.fillStyle = modelId === 'biker' ? '#363A42' : '#E7C2A2';
   ctx.beginPath();
-  ctx.arc(0, -26.5 * unit - bob, 4.6 * unit, 0, Math.PI * 2);
+  ctx.arc(0, -24.5 * s - bob, 4.0 * s, 0, Math.PI * 2);
   ctx.fill();
 
-  // Headwear / hair details
+  // Headwear
   if (modelId === 'explorer') {
-    ctx.fillStyle = '#735A3D';
+    ctx.fillStyle = '#755C40';
     ctx.beginPath();
-    ctx.ellipse(0, -29.2 * unit - bob, 7.8 * unit, 2 * unit, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -27 * s - bob, 6.8 * s, 1.8 * s, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(0, -30 * unit - bob, 4 * unit, Math.PI, 0);
+    ctx.arc(0, -27.8 * s - bob, 3.4 * s, Math.PI, 0);
     ctx.fill();
   } else if (modelId === 'attendant') {
-    ctx.fillStyle = '#E16D65';
+    ctx.fillStyle = '#D57367';
     ctx.beginPath();
-    ctx.arc(0, -28.5 * unit - bob, 4.7 * unit, Math.PI, 0);
+    ctx.arc(0, -26.4 * s - bob, 4.1 * s, Math.PI, 0);
     ctx.fill();
-    ctx.fillRect(0, -29 * unit - bob, 6.2 * unit, 1.6 * unit);
+    ctx.fillRect(0, -26.8 * s - bob, 5.2 * s, 1.4 * s);
   } else if (modelId === 'biker') {
-    // Helmet visor
     ctx.fillStyle = '#00CAE0';
-    ctx.fillRect(1 * unit, -28 * unit - bob, 3.8 * unit, 2.2 * unit);
+    ctx.fillRect(0.8 * s, -25.8 * s - bob, 3.2 * s, 1.8 * s);
   } else {
-    ctx.fillStyle = '#332A26';
+    ctx.fillStyle = '#38302B';
     ctx.beginPath();
-    ctx.arc(-0.5 * unit, -28 * unit - bob, 4.4 * unit, Math.PI * 0.9, Math.PI * 2.05);
+    ctx.arc(-0.4 * s, -26 * s - bob, 3.8 * s, Math.PI * 0.9, Math.PI * 2.05);
     ctx.fill();
   }
 
@@ -568,52 +972,65 @@ function drawMinimalistPerson(
 
 const previewCache = new Map<string, string>();
 
-/** Generates a cached crisp miniature preview data URL for the Cars & People Vault UI */
+/**
+ * Generates a cached crisp isometric preview data URL for ANY built-in or user-created
+ * asset in the Vehicles & People Library UI!
+ */
 export function getVaultActorPreviewUrl(
   kind: ActorKind,
   modelId: CarModelId | PersonModelId,
+  customPrimaryColor?: string,
+  customAccentColor?: string,
 ): string {
-  const key = `${kind}:${modelId}`;
+  const entry = getVaultEntry(kind, modelId);
+  const primary = customPrimaryColor || entry.primaryColor;
+  const accent = customAccentColor || entry.accentColor;
+  const key = `${kind}:${modelId}:${primary}:${accent}`;
   const cached = previewCache.get(key);
   if (cached) return cached;
   if (typeof document === 'undefined') return '';
 
-  const entry = getVaultEntry(kind, modelId);
   const canvas = document.createElement('canvas');
-  canvas.width = 120;
+  canvas.width = 132;
   canvas.height = 88;
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
 
-  // Subtle desert sand circular pedestal matching the studio scene
-  ctx.fillStyle = 'rgba(243, 236, 220, 0.14)';
+  // Subtle desert highway diagonal band behind the vehicle thumbnail so it immediately reads in context
+  ctx.fillStyle = 'rgba(172, 166, 160, 0.2)';
   ctx.beginPath();
-  ctx.ellipse(60, 56, 44, 18, 0, 0, Math.PI * 2);
+  ctx.moveTo(0, 34);
+  ctx.lineTo(132, 74);
+  ctx.lineTo(132, 88);
+  ctx.lineTo(0, 56);
+  ctx.closePath();
   ctx.fill();
 
   if (kind === 'car') {
-    drawMinimalistCar(
+    drawIsometricArchitecturalCar(
       ctx,
-      60,
-      46,
-      1.35,
+      62,
+      54,
+      1.32,
       modelId as CarModelId,
-      entry.primaryColor,
-      entry.accentColor,
-      20,
+      primary,
+      accent,
+      32.4,
       false,
+      false,
+      0,
       0,
     );
   } else {
-    drawMinimalistPerson(
+    drawIsometricPerson(
       ctx,
-      60,
-      68,
-      1.55,
+      62,
+      70,
+      1.95,
       modelId as PersonModelId,
-      entry.primaryColor,
-      entry.accentColor,
-      0,
+      primary,
+      accent,
+      20,
       true,
       0.8,
     );

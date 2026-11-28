@@ -5,6 +5,7 @@
   "architectSkill": ".agents/skills/ai-motion-production-architect/SKILL.md",
   "modularFiles": {
     "assets": "/manifest/assets-catalog.json",
+    "vehiclesPeopleLibrary": "/manifest/vehicles-people-library.json",
     "templates": "/manifest/templates-catalog.json",
     "reviewLog": "/manifest/review-log.json",
     "visualViewer": "/manifest-viewer.html"
