@@ -93,10 +93,11 @@ flowchart LR
 <a id="skills"></a>
 ## منظومة المهارات المدمجة (`.agents/`)
 
-يضم المستودع جميع مهارات التطوير المستوردة من Google Drive منظّمة في **7 حزم** تحت `.agents/skills/` (بإجمالي **119 مهارة** + **12 قاعدة**):
+يضم المستودع جميع مهارات التطوير المستوردة من Google Drive ومستودعات الفيديو والموشن الجرافيك من GitHub منظّمة في **8 حزم** تحت `.agents/skills/` (بإجمالي **126 مهارة** + **12 قاعدة** + خادم **Blender MCP** + مكتبتا **`three`** و**`gsap`** في `package.json`):
 
 | الحزمة | العدد | النطاق |
 |---|---|---|
+| `video-motion-repos` | 7 مهارات + MCP + 15 أسلوباً | `anatomy-reveal`, `anatomy`, `blender-mcp`, `video-shotcraft`, `huashu-motion`, `animate`, `lemo-opuscar` (99 أسلوباً), `mg-styles-15` — راجع `.agents/skills/video-motion-repos/CATALOG.md` |
 | `superpowers` | 15 | العصف الذهني، الخطط، TDD، التصحيح المنهجي، المراجعة، والتحقق قبل الإتمام |
 | `context-engineering-kit` | 68 | هندسة السياق، Kaizen، Reflexion، SDD/SADD، الاختبار، التوثيق، Git وMCP |
 | `skills-2-curated` | 17 | تصميم الواجهة الأمامية، نظام التصميم، تدقيق الوصولية، المعمارية، الأمان، QA، الذاكرة، سجل الأخطاء، وRemotion |
