@@ -20,7 +20,7 @@
     }
   },
   "totals": {
-    "installed_skills": 119,
+    "installed_skills": 126,
     "installed_rules": 12,
     "packs": {
       "context-engineering-kit": 68,
@@ -29,18 +29,20 @@
       "superpowers": 15,
       "termux-github-master": 1,
       "ui-skills": 10,
-      "ui-ux-pro-max": 7
+      "ui-ux-pro-max": 7,
+      "video-motion-repos": 7
     },
     "domains": {
-      "planning_workflow": 27,
-      "docs_memory_meta": 23,
-      "debugging_kaizen": 9,
-      "git_devops": 15,
-      "review_security_verify": 13,
-      "ui_design": 17,
-      "testing_qa": 9,
       "accessibility_seo": 3,
-      "motion_video": 3
+      "debugging_kaizen": 9,
+      "docs_memory_meta": 23,
+      "git_devops": 15,
+      "motion_3d_video": 7,
+      "motion_video": 3,
+      "planning_workflow": 27,
+      "review_security_verify": 13,
+      "testing_qa": 9,
+      "ui_design": 17
     }
   },
   "task_routes": {
@@ -1178,6 +1180,106 @@
       "domain": "ui_design",
       "path": ".agents/skills/ui-ux-pro-max/ui-ux-pro-max/SKILL.md",
       "description": "UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages, components, design systems, accessibility, interaction, respon"
+    },
+    {
+      "id": "video-motion-repos/anatomy-reveal",
+      "pack": "video-motion-repos",
+      "slug": "anatomy-reveal",
+      "name": "anatomy-reveal",
+      "domain": "motion_3d_video",
+      "path": ".agents/skills/video-motion-repos/anatomy-reveal/SKILL.md",
+      "upstream": "https://github.com/annnguyentt/anatomy-reveal-skill",
+      "description": "Build any physical object as a crafted 3D/isometric anatomy figure with interactive dissection page and product-reveal film."
+    },
+    {
+      "id": "video-motion-repos/anatomy",
+      "pack": "video-motion-repos",
+      "slug": "anatomy",
+      "name": "anatomy",
+      "domain": "motion_3d_video",
+      "path": ".agents/skills/video-motion-repos/anatomy/SKILL.md",
+      "upstream": "https://github.com/wheresryan22/anatomy",
+      "description": "Build crafted, highly detailed interactive isometric SVG/WebGL/3D figures explaining ideas as real physical machines."
+    },
+    {
+      "id": "video-motion-repos/video-shotcraft",
+      "pack": "video-motion-repos",
+      "slug": "video-shotcraft",
+      "name": "video-shotcraft",
+      "domain": "motion_3d_video",
+      "path": ".agents/skills/video-motion-repos/video-shotcraft/SKILL.md",
+      "upstream": "https://github.com/Vincentwei1021/video-shotcraft",
+      "description": "AI video skill with 124+ cinematic shot recipe cards, Remotion templates, beat sync, sound design, Motion Workbench & JianYing/CapCut export."
+    },
+    {
+      "id": "video-motion-repos/huashu-motion",
+      "pack": "video-motion-repos",
+      "slug": "huashu-motion",
+      "name": "huashu-motion",
+      "domain": "motion_3d_video",
+      "path": ".agents/skills/video-motion-repos/huashu-motion/skills/huashu-motion/SKILL.md",
+      "upstream": "https://github.com/alchaincyf/huashu-motion",
+      "description": "Commercial-grade launch films with GSAP, ABC musical score, SFX on beats, and frame-level interactive studio edits."
+    },
+    {
+      "id": "video-motion-repos/animate",
+      "pack": "video-motion-repos",
+      "slug": "animate",
+      "name": "animate",
+      "domain": "motion_3d_video",
+      "path": ".agents/skills/video-motion-repos/animate/plugins/animate/skills/animate/SKILL.md",
+      "upstream": "https://github.com/cth9191/animate",
+      "description": "Procedural animation in any style: single-file canvas videos with storyboard check-ins, 7 built-in styles, and beat-mapped music."
+    },
+    {
+      "id": "video-motion-repos/lemo-opuscar",
+      "pack": "video-motion-repos",
+      "slug": "lemo-opuscar",
+      "name": "lemo-opuscar",
+      "domain": "motion_3d_video",
+      "path": ".agents/skills/video-motion-repos/lemo-opuscar/plugin/skills/lemo-opuscar/SKILL.md",
+      "upstream": "https://github.com/lemomo-ai/lemo-opuscar",
+      "description": "Toolbox of 99 code-made film styles (STYLE.md + DEMO.md + DIRECTOR.md) made entirely in code without video models."
+    },
+    {
+      "id": "video-motion-repos/lemo-opuscar-directory",
+      "pack": "video-motion-repos",
+      "slug": "lemo-opuscar-directory",
+      "name": "lemo-opuscar-directory",
+      "domain": "motion_3d_video",
+      "path": ".agents/skills/video-motion-repos/lemo-opuscar/tools/directory/SKILL.md",
+      "upstream": "https://github.com/lemomo-ai/lemo-opuscar",
+      "description": "Helper skill for browsing, auditing, and curating the 99 Lemo-Opuscar film style entries."
+    }
+  ],
+  "companion_repos_and_libraries": [
+    {
+      "name": "three",
+      "type": "npm_library",
+      "upstream": "https://github.com/mrdoob/three.js",
+      "installed_in": "package.json",
+      "description": "Three.js — 3D in the browser (installed with @types/three)."
+    },
+    {
+      "name": "gsap",
+      "type": "npm_library",
+      "upstream": "https://github.com/greensock/GSAP",
+      "installed_in": "package.json",
+      "description": "GSAP — Pro-grade animation library for JavaScript/React."
+    },
+    {
+      "name": "blender-mcp",
+      "type": "mcp_server",
+      "upstream": "https://github.com/ahujasid/mcp-for-blender",
+      "path": ".agents/skills/video-motion-repos/blender-mcp/",
+      "description": "Blender MCP — Claude drives Blender 3D directly via MCP server + addon.py."
+    },
+    {
+      "name": "mg-styles-15",
+      "type": "motion_styles_repo",
+      "upstream": "https://github.com/Vincentwei1021/mg-styles-15",
+      "path": ".agents/skills/video-motion-repos/mg-styles-15/",
+      "description": "15 motion graphic styles with full prompts, render harness, lib, and 15 demo source codes."
     }
   ]
 }

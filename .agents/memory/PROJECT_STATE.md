@@ -22,7 +22,7 @@
   - `src/utils/audioSynth.ts`: محرك Web Audio مع تلاشي دخول/خروج (`fadeIn`/`fadeOut`)، مقياس ذروة صوتي حي، وبث `MediaStreamDestination` لدمج الصوت في التصدير.
   - `src/utils/exportVideo.ts`: مصدّر فيديو + صوت حقيقي عبر `Canvas.captureStream` + `Web Audio MediaStream` + `MediaRecorder` (.webm) مع تحرير تلقائي للذاكرة.
   - `src/components/panels/`: `TransitionPanel`, `TransformPanel`, `AnimationPanel`, `TextPanel` (مع تعديل فوري وتحريك), `StickersPanel` (مع تحريك), `AudioPanel` (مع تلاشي صوتي), بالإضافة إلى ألواح CapCut الأصلية.
-- **نظام المهارات المدمج**: 119 مهارة (`SKILL.md`) عبر 7 حزم + 12 قاعدة هندسية تحت `.agents/` مفهرسة في `.agents/skills/registry.json` ومخططها في `SKILLS_MASTER_PLAN.md`.
+- **نظام المهارات المدمج**: **126 مهارة (`SKILL.md`)** عبر 8 حزم + 12 قاعدة هندسية + خادم `blender-mcp` + حزمة `mg-styles-15` تحت `.agents/` (بما في ذلك حزمة `video-motion-repos` من GitHub: `anatomy-reveal`, `anatomy`, `blender-mcp`, `video-shotcraft`, `huashu-motion`, `animate`, `lemo-opuscar`, `mg-styles-15`) + مكتبتا **`three` (`@types/three`)** و**`gsap`** في `package.json`. مفهرسة في `.agents/skills/registry.json` و`.agents/skills/video-motion-repos/CATALOG.md`.
 - **الاختبارات والتحقق**: Vitest مُعدّ (`npm test`) بـ **38 اختباراً** للوحدات النقية + `npm run typecheck` + `npm run build`.
 
 ## حدود البيئة المعروفة (Environment Facts)
