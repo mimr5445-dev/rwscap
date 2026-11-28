@@ -1,9 +1,11 @@
 import {
   DEFAULT_ADJUSTMENTS,
   DEFAULT_EXPORT_SETTINGS,
+  DEFAULT_STUDIO_CONFIG,
   ExportSettings,
   ProjectState,
   SceneActor,
+  StudioConfig,
   VideoClip,
 } from '../types/editor';
 
@@ -61,6 +63,9 @@ export function serializeProjectJson(
       srcUrl: stripTransientBlobUrl(o.srcUrl),
     })),
     sceneActors: Array.isArray(project.sceneActors) ? project.sceneActors : [],
+    studioConfig: project.studioConfig
+      ? { ...DEFAULT_STUDIO_CONFIG, ...project.studioConfig }
+      : { ...DEFAULT_STUDIO_CONFIG },
   };
 
   const envelope: PersistedProjectEnvelope = {
@@ -193,6 +198,49 @@ export function deserializeProjectJson(raw: string): {
         .filter((a) => a.keyframes.length > 0)
     : [];
 
+  const ALLOWED_ENGINES = new Set(['3d', '2d']);
+  const ALLOWED_CAMERAS = new Set(['static', 'follow', 'hero-reveal', 'orbit', 'dolly-push', 'drone']);
+  const ALLOWED_LIGHTING = new Set(['noon', 'sunset', 'night']);
+  const ALLOWED_STYLES = new Set([
+    'clean', 'isometric-3d', 'blueprint', 'cyber-hud', 'synthwave', 'cinema-35mm', 'cel-boil',
+  ]);
+  const ALLOWED_EASES = new Set([
+    'power2.inOut', 'power3.out', 'back.out', 'elastic.out', 'expo.inOut', 'linear',
+  ]);
+
+  const rawStudio = proj.studioConfig as Partial<StudioConfig> | undefined;
+  const hydratedStudioConfig: StudioConfig = {
+    engine:
+      rawStudio?.engine && ALLOWED_ENGINES.has(rawStudio.engine)
+        ? rawStudio.engine
+        : DEFAULT_STUDIO_CONFIG.engine,
+    cameraPreset:
+      rawStudio?.cameraPreset && ALLOWED_CAMERAS.has(rawStudio.cameraPreset)
+        ? rawStudio.cameraPreset
+        : DEFAULT_STUDIO_CONFIG.cameraPreset,
+    lighting:
+      rawStudio?.lighting && ALLOWED_LIGHTING.has(rawStudio.lighting)
+        ? rawStudio.lighting
+        : DEFAULT_STUDIO_CONFIG.lighting,
+    filmStyle:
+      rawStudio?.filmStyle && ALLOWED_STYLES.has(rawStudio.filmStyle)
+        ? rawStudio.filmStyle
+        : DEFAULT_STUDIO_CONFIG.filmStyle,
+    motionEase:
+      rawStudio?.motionEase && ALLOWED_EASES.has(rawStudio.motionEase)
+        ? rawStudio.motionEase
+        : DEFAULT_STUDIO_CONFIG.motionEase,
+    explodeAmount:
+      typeof rawStudio?.explodeAmount === 'number' && Number.isFinite(rawStudio.explodeAmount)
+        ? Math.min(1, Math.max(0, rawStudio.explodeAmount))
+        : DEFAULT_STUDIO_CONFIG.explodeAmount,
+    autoExplodePulse: Boolean(rawStudio?.autoExplodePulse),
+    particles:
+      typeof rawStudio?.particles === 'boolean'
+        ? rawStudio.particles
+        : DEFAULT_STUDIO_CONFIG.particles,
+  };
+
   const hydratedProject: ProjectState = {
     clips: validClips,
     audioClips: Array.isArray(proj.audioClips) ? proj.audioClips.slice(0, 20) : [],
@@ -200,6 +248,7 @@ export function deserializeProjectJson(raw: string): {
     stickers: Array.isArray(proj.stickers) ? proj.stickers.slice(0, 40) : [],
     overlays: Array.isArray(proj.overlays) ? proj.overlays.slice(0, 20) : [],
     sceneActors: validActors,
+    studioConfig: hydratedStudioConfig,
     mutedMain: Boolean(proj.mutedMain),
     coverTime: typeof proj.coverTime === 'number' && Number.isFinite(proj.coverTime) ? Math.max(0, proj.coverTime) : 0.4,
     customCoverUrl: stripTransientBlobUrl(proj.customCoverUrl),

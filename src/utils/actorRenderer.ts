@@ -1,4 +1,10 @@
-import { ActorKind, CarModelId, PersonModelId, SceneActor } from '../types/editor';
+import {
+  ActorKind,
+  CarModelId,
+  PersonModelId,
+  SceneActor,
+  StudioEaseId,
+} from '../types/editor';
 import { evaluateActorAtTime, getVaultEntry } from './sceneActors';
 
 export interface ActorRenderOptions {
@@ -7,6 +13,8 @@ export interface ActorRenderOptions {
   selectedActorId?: string | null;
   /** Optional tap ripple animation when user taps a destination on the scene */
   tapRipple?: { x: number; y: number; progress: number } | null;
+  /** Optional GSAP motion easing curve used when evaluating keyframes */
+  motionEase?: StudioEaseId;
 }
 
 /**
@@ -58,7 +66,7 @@ export function renderSceneActors(
   const evaluated = actors
     .map((actor) => ({
       actor,
-      pose: evaluateActorAtTime(actor, currentTime),
+      pose: evaluateActorAtTime(actor, currentTime, options?.motionEase),
     }))
     .filter((entry) => entry.pose.visible)
     .sort((a, b) => a.pose.y - b.pose.y);

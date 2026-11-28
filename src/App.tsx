@@ -8,10 +8,12 @@ import {
   DEFAULT_ADJUSTMENTS,
   DEFAULT_CLIP_TRANSFORM,
   DEFAULT_EXPORT_SETTINGS,
+  DEFAULT_STUDIO_CONFIG,
   ExportSettings,
   PersonModelId,
   ProjectState,
   SceneActor,
+  StudioConfig,
   VideoClip,
 } from './types/editor';
 import {
@@ -42,6 +44,10 @@ import {
   DESERT_STATION_SCENE_URL,
   recordActorKeyframe,
 } from './utils/sceneActors';
+import {
+  AUTO_DIRECTOR_SCENARIOS,
+  AutoDirectorScenarioId,
+} from './utils/studioEngine';
 import {
   clearProjectLocalStorage,
   deserializeProjectJson,
@@ -123,6 +129,7 @@ function createInitialProject(): ProjectState {
     stickers: [],
     overlays: [],
     sceneActors: createInitialActors(),
+    studioConfig: { ...DEFAULT_STUDIO_CONFIG },
     mutedMain: false,
     coverTime: 0.4,
     aspectRatio: '3:4',
@@ -900,6 +907,62 @@ export default function App() {
   const selectedClip = selectedClipIndex >= 0 ? project.clips[selectedClipIndex] : null;
   const transitionClipIndex = project.clips.findIndex((c) => c.id === transitionClipId);
   const transitionClip = transitionClipIndex >= 0 ? project.clips[transitionClipIndex] : null;
+  const studioConfig = project.studioConfig
+    ? { ...DEFAULT_STUDIO_CONFIG, ...project.studioConfig }
+    : DEFAULT_STUDIO_CONFIG;
+
+  const handleUpdateStudioConfig = useCallback(
+    (patch: Partial<StudioConfig>) => {
+      commit(
+        (prev) => ({
+          ...prev,
+          studioConfig: {
+            ...DEFAULT_STUDIO_CONFIG,
+            ...(prev.studioConfig ?? {}),
+            ...patch,
+          },
+        }),
+        true,
+      );
+    },
+    [commit],
+  );
+
+  const handleToggleStudioEngine = useCallback(() => {
+    const nextEngine = studioConfig.engine === '3d' ? '2d' : '3d';
+    handleUpdateStudioConfig({ engine: nextEngine });
+    showToast(
+      nextEngine === '3d'
+        ? 'تم تفعيل محرك Three.js ثلاثي الأبعاد (3D)'
+        : 'تم التحويل إلى محرك الرسم الكلاسيكي (2D)',
+    );
+  }, [studioConfig.engine, handleUpdateStudioConfig, showToast]);
+
+  const handleApplyAutoDirector = useCallback(
+    (scenarioId: AutoDirectorScenarioId) => {
+      const scenario = AUTO_DIRECTOR_SCENARIOS.find((s) => s.id === scenarioId);
+      if (!scenario) return;
+      const built = scenario.build();
+      previewUntilRef.current = null;
+      setIsRecordingMotion(false);
+      commit((prev) => ({
+        ...prev,
+        sceneActors: built.actors,
+        studioConfig: built.studioConfig,
+        filter: {
+          ...prev.filter,
+          id: built.filterId,
+          intensity: built.filterId === 'original' ? 80 : 75,
+        },
+      }));
+      setSelectedActorId(built.actors[0]?.id ?? null);
+      setCurrentTime(0);
+      setActiveTool(null);
+      setIsPlaying(true);
+      showToast(`تم تطبيق سيناريو «${scenario.title}» — جاري التشغيل`);
+    },
+    [commit, showToast],
+  );
 
   const hasAdjustments = Object.values(project.adjustments).some((v) => v !== 0);
   const hasFilter = project.filter.id !== 'original';
@@ -983,6 +1046,7 @@ export default function App() {
               return next;
             });
           }}
+          onToggleStudioEngine={handleToggleStudioEngine}
           onOpenStudioVault={() => {
             previewUntilRef.current = null;
             setIsPlaying(false);
@@ -1149,6 +1213,7 @@ export default function App() {
         {activeTool === 'studio' && (
           <StudioPanel
             actors={sceneActors}
+            studioConfig={studioConfig}
             selectedActorId={selectedActorId}
             currentTime={currentTime}
             totalDuration={totalDuration}
@@ -1167,6 +1232,8 @@ export default function App() {
                 true,
               )
             }
+            onUpdateStudioConfig={handleUpdateStudioConfig}
+            onApplyAutoDirector={handleApplyAutoDirector}
             onClearActorPath={(id) => {
               commit((prev) => ({
                 ...prev,
