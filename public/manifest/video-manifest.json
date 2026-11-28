@@ -1,0 +1,251 @@
+{
+  "schemaVersion": "1.0.0",
+  "manifestId": "rwscap-production-manifest",
+  "updatedAt": "2026-11-27",
+  "architectSkill": ".agents/skills/ai-motion-production-architect/SKILL.md",
+  "modularFiles": {
+    "assets": "/manifest/assets-catalog.json",
+    "templates": "/manifest/templates-catalog.json",
+    "reviewLog": "/manifest/review-log.json",
+    "visualViewer": "/manifest-viewer.html"
+  },
+  "sectionA_projectIdentity": {
+    "name": "RWSCap — استوديو ومحرر الفيديو التفاعلي العربي",
+    "repository": "mimr5445-dev/rwscap",
+    "contentType": "Programmatic interactive 3D/2D motion scenes & mobile CapCut-style Arabic video editing",
+    "targetAudience": "صناع المحتوى العرب، محررو الفيديوهات القصيرة، ومنتجو الشروحات والمشاهد التفاعلية",
+    "language": "ar (RTL)",
+    "defaultResolution": "540P (supported: 480P, 540P, 720P, 1080P, 2K/4K)",
+    "defaultAspectRatio": "3:4 (supported: 16:9, 9:16, 1:1, 4:3, 3:4, 2.35:1)",
+    "defaultFps": 30,
+    "supportedFps": [24, 25, 30, 50, 60],
+    "exportContainer": "WebM (Canvas captureStream + Web Audio MediaStream via MediaRecorder)",
+    "overallDirectingStyle": "Minimalist isometric desert illustration enhanced with deterministic Three.js 3D models, GSAP camera choreography, and CapCut dark studio ergonomics"
+  },
+  "sectionB_visualIdentity": {
+    "designSystemReference": "DESIGN.md",
+    "palette": {
+      "canvasDark": "#141414",
+      "timelineSurface": "#1C1C1C",
+      "trackSurface": "#262626",
+      "pillSurface": "#292A2C",
+      "primaryCyan": "#00CAE0",
+      "primaryCyanInk": "#0B181C",
+      "playheadWhite": "#FEFEFE",
+      "dangerRed": "#E53945",
+      "warningGold": "#FFD447",
+      "textPrimary": "#FFFFFF",
+      "textMuted": "#9A9A9A"
+    },
+    "typography": {
+      "primaryFont": "IBM Plex Sans Arabic, Inter, sans-serif",
+      "monospaceTelemetry": "ui-monospace, SFMono-Regular, monospace",
+      "minReadableTitlePx": 16,
+      "minReadableCaptionPx": 14,
+      "contrastRule": "WCAG AA (>= 4.5:1 on text/captions; cyan buttons strictly use #0B181C dark ink)"
+    },
+    "layoutRules": {
+      "mobileShellMaxWidth": "430px",
+      "direction": "rtl",
+      "safeCanvasBoundsPct": { "minX": 4, "maxX": 96, "minY": 8, "maxY": 95 },
+      "ruleOfCenterSnap": "Magnetic 50% X/Y guides when dragging text and stickers"
+    }
+  },
+  "sectionC_motionRules": {
+    "determinismContract": "Every frame at timestamp t MUST be evaluated deterministically (renderAt(t) principle) so scrubbing, playback, and MediaRecorder WebM export produce identical motion.",
+    "curves": [
+      {
+        "id": "power2.inOut",
+        "engine": "gsap.parseEase('power2.inOut')",
+        "useWhen": "الحركة الطبيعية المتوازنة للسيارات والأشخاص والكاميرا",
+        "avoidWhen": "الصدمات السريعة أو التأثيرات الكرتونية المبالغ فيها",
+        "typicalDurationSec": "1.2–4.0"
+      },
+      {
+        "id": "power3.out",
+        "engine": "gsap.parseEase('power3.out')",
+        "useWhen": "الافتتاحيات السينمائية ودخول العناوين والانطلاقات السريعة",
+        "avoidWhen": "مسارات السير المستمرة بسرعة ثابتة",
+        "typicalDurationSec": "0.6–3.2"
+      },
+      {
+        "id": "expo.inOut",
+        "engine": "gsap.parseEase('expo.inOut')",
+        "useWhen": "لقطات المطاردة والدولي زوم الدرامي",
+        "avoidWhen": "حركة المشاة البطيئة داخل المحطة",
+        "typicalDurationSec": "1.5–4.5"
+      },
+      {
+        "id": "back.out",
+        "engine": "gsap.parseEase('back.out(1.45)')",
+        "useWhen": "تفكيك الأجزاء ثلاثي الأبعاد (Anatomy Reveal) وانبثاق الملصقات",
+        "avoidWhen": "توقف السيارات الواقعي عند مضخات الوقود",
+        "typicalDurationSec": "0.5–1.8"
+      },
+      {
+        "id": "elastic.out",
+        "engine": "gsap.parseEase('elastic.out(1, 0.58)')",
+        "useWhen": "العناصر الكرتونية أو التفاعلية المرحة فقط",
+        "avoidWhen": "المشاهد الوثائقية أو السيارات الواقعية",
+        "typicalDurationSec": "0.7–1.4"
+      },
+      {
+        "id": "linear",
+        "engine": "gsap.parseEase('none')",
+        "useWhen": "تسجيل المسار اليدوي المباشر بالمس والدوران 360° المستمر",
+        "avoidWhen": "انتقالات النقر المنفصلة التي تحتاج تسارعاً وتباطؤاً",
+        "typicalDurationSec": "variable"
+      }
+    ]
+  },
+  "sectionD_transitions": [
+    { "id": "dissolve", "label": "تلاشي ناعم", "defaultDurationSec": 0.6, "useWhen": "انتقال سلس بين لقطتين في نفس المكان الزمني" },
+    { "id": "fade", "label": "تلاشي أسود", "defaultDurationSec": 0.7, "useWhen": "نهاية فصل أو انتقال زمني واضح" },
+    { "id": "slide-left", "label": "انزلاق أفقي", "defaultDurationSec": 0.5, "useWhen": "الانتقال لمشهد جديد بإيقاع سريع" },
+    { "id": "slide-up", "label": "انزلاق عمودي", "defaultDurationSec": 0.5, "useWhen": "كشف تفاصيل جديدة في شروحات المنتجات" },
+    { "id": "zoom-in", "label": "تكبير سينمائي", "defaultDurationSec": 0.6, "useWhen": "التركيز المفاجئ على مركبة أو شخصية" },
+    { "id": "wipe", "label": "مسح جانبي", "defaultDurationSec": 0.5, "useWhen": "مقارنة قبل/بعد أو تغيير الأسلوب البصري" }
+  ],
+  "sectionE_visualEffects": [
+    {
+      "id": "anatomy-explode-3d",
+      "engine": "Three.js (src/utils/threeStudioRenderer.ts)",
+      "parameters": "explodeAmount (0..1), autoExplodePulse (boolean)",
+      "rule": "يُستخدم لعرض مكونات المركبة أو الشخصية فقط، ولا يُترك مفعّلاً أثناء السرد الواقعي العادي."
+    },
+    {
+      "id": "desert-dust-particles-3d",
+      "engine": "Three.js Points (72 pooled vertices)",
+      "parameters": "studioConfig.particles (boolean)",
+      "rule": "غبار حركي خفيف خلف السيارات المتحركة + ذرات ضوء ناعمة؛ بدون إنشاء هندسة جديدة في كل إطار."
+    },
+    {
+      "id": "dynamic-3d-lighting",
+      "engine": "Three.js + Canvas atmosphere wash",
+      "modes": ["noon", "sunset", "night"],
+      "rule": "في الوضع الليلي تُفعّل مخاريط المصابيح الأمامية 3D وأضواء الدورية تلقائياً."
+    },
+    {
+      "id": "film-styles-overlay",
+      "engine": "Canvas 2D (src/utils/studioStylesRenderer.ts)",
+      "modes": ["isometric-3d", "clean", "blueprint", "cyber-hud", "synthwave", "cinema-35mm", "cel-boil"],
+      "rule": "يُختار أسلوب واحد فقط للمشهد الكامل لمنع التضارب البصري."
+    }
+  ],
+  "sectionF_audioRules": {
+    "engine": "Web Audio API Synth + File Playback (src/utils/audioSynth.ts)",
+    "mixPriority": ["1. التعليق الصوتي (عند إضافته)", "2. مؤثرات الأحداث", "3. الموسيقى الخلفية (55%-70%)"],
+    "fadeRules": "تلاشي دخول 0.5–1.0s وتلاشي خروج 0.8–1.5s لمنع القطع الحاد عند نهاية الفيديو.",
+    "maxSafeVolumePct": 120,
+    "knownGap": "لم يتم دمج STT/Word-Timing (مثل Deepgram/Whisper) ولا مكتبة ملفات SFX مسجّلة حقيقية بعد؛ يعتمد المشروع حالياً على 4 أنماط Web Audio Synth أو ملفات يرفعها المستخدم."
+  },
+  "sectionG_references": [
+    {
+      "id": "ref-capcut-ui",
+      "title": "واجهة CapCut العربية الداكنة",
+      "source": "DESIGN.md (مطابقة لقطة CapCut المرجعية)",
+      "keep": ["التوزيع العمودي للهاتف", "الألوان #141414 و#1C1C1C و#00CAE0", "الخط الزمني المركزي"],
+      "avoid": ["الازدحام البصري", "الإجراءات التدميرية دون AlertDialog"]
+    },
+    {
+      "id": "ref-desert-station-scene",
+      "title": "مشهد محطة الصحراء الإيزومتري",
+      "source": "public/scenes/desert-station.jpg (736x981, 3:4)",
+      "keep": ["زاوية الطريق ~28°", "لوحة ألوان دافئة متناغمة", "ظلال أرضية متسقة"],
+      "avoid": ["وضع عناصر خارج حدود 4..96%", "تداخل الشخصيات مع المركبات عند t=0"]
+    }
+  ],
+  "sectionH_toolsAndSkillsInventory": [
+    {
+      "name": "React 19 + Vite 6 + TypeScript 5.7 + Tailwind CSS v4",
+      "source": "package.json",
+      "category": "Framework",
+      "role": "بنية الواجهة والتطوير السريع والتجميع الآمن بالأنواع",
+      "status": "verified",
+      "testEvidence": "tsc --noEmit (0 errors) + vite build (0 warnings)",
+      "decision": "approved"
+    },
+    {
+      "name": "Three.js (v0.187.0)",
+      "source": "https://github.com/mrdoob/three.js",
+      "category": "Library / 3D Engine",
+      "role": "رسم المركبات والشخصيات ثلاثية الأبعاد والإضاءة وجسيمات الغبار وتفكيك Anatomy",
+      "status": "verified_build_runtime_partial",
+      "testEvidence": "Module import & build verified (THREE_REV=187); WebGL GPU rendering verified by build & fallback logic, browser visual WebGL capture NOT TESTED in headless sandbox",
+      "decision": "approved"
+    },
+    {
+      "name": "GSAP (v3.15.1)",
+      "source": "https://github.com/greensock/GSAP",
+      "category": "Library",
+      "role": "منحنيات حركة حتمية (gsap.parseEase) وحركات دخول الواجهة GPU",
+      "status": "verified",
+      "testEvidence": "Tested directly in Vitest (src/utils/__tests__/studioEngine.test.ts)",
+      "decision": "approved"
+    },
+    {
+      "name": "Canvas 2D + MediaRecorder + Web Audio API",
+      "source": "Browser native APIs (src/utils/demoRenderer.ts, exportVideo.ts, audioSynth.ts)",
+      "category": "Engine",
+      "role": "التركيب الموحّد للإطارات، الأسلوب 2D الاحتياطي، وتصدير WebM بالصوت",
+      "status": "verified_logic_browser_export_not_tested",
+      "testEvidence": "Unit logic tested in Vitest; actual MediaRecorder .webm binary playback NOT TESTED in sandbox (no headless Chromium)",
+      "decision": "approved"
+    },
+    {
+      "name": "ai-motion-production-architect",
+      "source": ".agents/skills/ai-motion-production-architect/SKILL.md",
+      "category": "Skill",
+      "role": "منهجية هندسة الإنتاج، Video Manifest، الأصول، القوالب، وVideo Director QA",
+      "status": "verified",
+      "testEvidence": "Registered in .agents/skills/registry.json & applied to manifest/ + productionManifest.ts",
+      "decision": "approved"
+    },
+    {
+      "name": "video-shotcraft / huashu-motion / animate / lemo-opuscar / mg-styles-15 / anatomy-reveal / anatomy",
+      "source": ".agents/skills/video-motion-repos/CATALOG.md",
+      "category": "Skills & Style Repositories",
+      "role": "قواعد إخراج ولقطات وأساليب بصرية مرجعية للوكيل البرمجي (لا تضيف محركاً تلقائياً بمفردها)",
+      "status": "verified_catalog",
+      "testEvidence": "1,806 clean files imported; key patterns implemented in studioEngine.ts, threeStudioRenderer.ts, studioStylesRenderer.ts",
+      "decision": "approved"
+    },
+    {
+      "name": "Blender MCP (ahujasid/mcp-for-blender)",
+      "source": ".agents/skills/video-motion-repos/blender-mcp/",
+      "category": "MCP",
+      "role": "جسر اتصال بين الوكيل وبرنامج Blender الخارجي عند توفره محلياً",
+      "status": "unverified_runtime",
+      "testEvidence": "Files stored in repo; Blender desktop app not installed in sandbox — NOT TESTED live",
+      "decision": "deferred_external_runtime"
+    },
+    {
+      "name": "React Three Rapier / Deepgram / ElevenLabs",
+      "source": "Optional external dependencies",
+      "category": "Library / External Service",
+      "role": "فيزياء صلبة أو تفريغ صوتي/تعليق صوتي عبر API خارجي",
+      "status": "not_installed",
+      "testEvidence": "Not installed intentionally per Section 2.3 (avoid unnecessary complexity & paid API assumptions)",
+      "decision": "deferred"
+    }
+  ],
+  "sectionI_qualityRules": {
+    "minTextFontSizePx": 14,
+    "maxConcurrentTextLayers": 2,
+    "maxOverlayLayers": 3,
+    "requireNonZeroDuration": true,
+    "maxAudioVolumePct": 120,
+    "transitionMaxRatioOfClip": 0.45,
+    "honestyRule": "Never convert NOT_TESTED (e.g. real WebGL visual capture or WebM decoder check without browser) into PASS."
+  },
+  "sectionJ_changeLog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-27",
+      "issueFound": "عدم وجود Video Manifest مركزي، وعدم فصل القوالب عن المحتوى، وعدم وجود مدقق Video Director QA آلي داخل rwscap",
+      "changeApplied": "إنشاء بنية manifest/ المعيارية + عارض manifest-viewer.html + محرك القوالب والمشهد المرجعي ومدقق Video Director QA في src/utils/productionManifest.ts مع اختبارات Vitest",
+      "reason": "تطبيق مهارة ai-motion-production-architect (البند 5 و6 و9 و10 و13)",
+      "testResult": "PASS (Vitest + TypeScript + Vite build); browser visual/WebM playback marked NOT_TESTED"
+    }
+  ]
+}

@@ -20,9 +20,10 @@
     }
   },
   "totals": {
-    "installed_skills": 126,
+    "installed_skills": 127,
     "installed_rules": 12,
     "packs": {
+      "ai-motion-production-architect": 1,
       "context-engineering-kit": 68,
       "repository-forensic-reader": 1,
       "skills-2-curated": 17,
@@ -37,7 +38,7 @@
       "debugging_kaizen": 9,
       "docs_memory_meta": 23,
       "git_devops": 15,
-      "motion_3d_video": 7,
+      "motion_3d_video": 8,
       "motion_video": 3,
       "planning_workflow": 27,
       "review_security_verify": 13,
@@ -1250,6 +1251,15 @@
       "path": ".agents/skills/video-motion-repos/lemo-opuscar/tools/directory/SKILL.md",
       "upstream": "https://github.com/lemomo-ai/lemo-opuscar",
       "description": "Helper skill for browsing, auditing, and curating the 99 Lemo-Opuscar film style entries."
+    },
+    {
+      "id": "ai-motion-production-architect/ai-motion-production-architect",
+      "pack": "ai-motion-production-architect",
+      "slug": "ai-motion-production-architect",
+      "name": "ai-motion-production-architect",
+      "domain": "motion_3d_video",
+      "path": ".agents/skills/ai-motion-production-architect/SKILL.md",
+      "description": "Comprehensive AI video & motion graphics production architecture system: repo evaluation, visual research, Video Manifest, Asset & Template libraries, Audio/Beat sync, Video Director QA & iterative improvement."
     }
   ],
   "companion_repos_and_libraries": [

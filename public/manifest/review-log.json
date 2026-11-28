@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-11-27",
+  "projectGapAudit": [
+    {
+      "subsystem": "محرك عرض المشاهد (Canvas 2D + Three.js 3D)",
+      "status": "WORKING",
+      "gap": "العرض الفعلي داخل متصفح GPU حقيقي لم يُلتقط بصرياً في بيئة sandbox لغياب Chromium",
+      "priority": "Medium"
+    },
+    {
+      "subsystem": "نظام السيناريوهات والقوالب (Templates)",
+      "status": "UPGRADED_IN_V1",
+      "gap": "تم بناء محرك قوالب منفصل عن المحتوى + المشهد المرجعي في productionManifest.ts؛ التوسع لمزيد من القوالب لاحقاً",
+      "priority": "Low"
+    },
+    {
+      "subsystem": "نظام التخزين (localStorage + .rwscap.json)",
+      "status": "WORKING",
+      "gap": "روابط blob: للملفات المرفوعة محلياً لا تبقى بعد إعادة التحميل (مُعالجة بتراجع آمن وموثقة)",
+      "priority": "Low"
+    },
+    {
+      "subsystem": "مكتبة الخرائط والخلفيات",
+      "status": "PARTIAL",
+      "gap": "توجد خلفية محطة الصحراء (736x981) + خريطة عالم إجرائية مبسطة؛ لا توجد خرائط جغرافية تفصيلية حقيقية بعد",
+      "priority": "Medium"
+    },
+    {
+      "subsystem": "مكتبة الشخصيات والمركبات",
+      "status": "WORKING",
+      "gap": "6 سيارات + 6 شخصيات (3D + 2D) مع تفكيك Anatomy؛ إضافة تخصيص ألوان فردي مستقبلاً",
+      "priority": "Low"
+    },
+    {
+      "subsystem": "نظام الحركة والتوقيت (GSAP + Keyframes)",
+      "status": "WORKING",
+      "gap": "يدعم 6 منحنيات GSAP و6 لقطات كاميرا وتسجيل بالمس؛ لا يوجد Beat Detector صوتي تلقائي بعد",
+      "priority": "Medium"
+    },
+    {
+      "subsystem": "المؤثرات والأساليب البصرية",
+      "status": "WORKING",
+      "gap": "7 أساليب بصرية + 3 أجواء إضاءة + جسيمات غبار 3D؛ مؤثرات النار/الانفجار المسجّلة غير مضافة لعدم الحاجة لها في مشهد المحطة",
+      "priority": "Low"
+    },
+    {
+      "subsystem": "الصوت والمزامنة",
+      "status": "PARTIAL",
+      "gap": "4 أنماط Web Audio Synth + استيراد ملفات صوتية + Fade In/Out؛ لا يوجد STT/Word-Timing ولا مكتبة SFX مرخّصة جاهزة",
+      "priority": "High"
+    },
+    {
+      "subsystem": "التصدير (.webm)",
+      "status": "IMPLEMENTED_NOT_BROWSER_TESTED",
+      "gap": "كود MediaRecorder + Canvas + Audio Stream مبني وخالٍ من أخطاء الأنواع، لكن فحص ملف .webm المُصدّر فعلياً داخل متصفح لم يُنفّذ في sandbox",
+      "priority": "High"
+    },
+    {
+      "subsystem": "مراجعة الجودة (Video Director QA)",
+      "status": "ADDED_IN_V1",
+      "gap": "تم بناء المدقق الآلي runVideoDirectorAudit مع فصل واضح بين PASS/FAIL وNOT_TESTED",
+      "priority": "Low"
+    }
+  ],
+  "directorReviewEntries": [
+    {
+      "id": "qa-init-01",
+      "date": "2026-11-27",
+      "timestamp": "00:00.00",
+      "scene": "المشروع الافتراضي قبل التطوير",
+      "severity": "Medium",
+      "category": "missing_audio_and_template",
+      "description": "المشهد الافتراضي عند الفتح لم يكن يتضمن صوتاً متزامناً ولا عنواناً مرجعياً ولا انتقالاً بين مقطعين كـ Reference Scene.",
+      "actionTaken": "إضافة قالب «المشهد المرجعي» الجاهز بضغطة واحدة داخل الاستوديو مع الحفاظ على نظافة الشاشة الافتراضية للمحرر.",
+      "recheckStatus": "PASS (automated unit verification)"
+    },
+    {
+      "id": "qa-init-02",
+      "date": "2026-11-27",
+      "timestamp": "ALL",
+      "scene": "التحقق البصري وملف WebM النهائي",
+      "severity": "High",
+      "category": "environment_limitation",
+      "description": "بيئة الـ sandbox لا تحتوي على متصفح Chromium/Playwright لالتقاط إطارات WebGL الحقيقية أو فحص ملف .webm المصدّر.",
+      "actionTaken": "توثيق الحالة الصريحة NOT_TESTED في معايير القبول وعدم تحويلها إلى PASS أبداً.",
+      "recheckStatus": "NOT_TESTED"
+    }
+  ]
+}

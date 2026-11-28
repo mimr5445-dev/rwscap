@@ -3,11 +3,18 @@ import gsap from 'gsap';
 import {
   CarModelId,
   DEFAULT_STUDIO_CONFIG,
+  ExportSettings,
   PersonModelId,
+  ProjectState,
   SceneActor,
   StudioConfig,
 } from '../../types/editor';
 import { getVaultActorPreviewUrl } from '../../utils/actorRenderer';
+import {
+  PRODUCTION_TEMPLATES,
+  ProductionTemplateId,
+  runVideoDirectorAudit,
+} from '../../utils/productionManifest';
 import {
   buildActionTimelineLog,
   CAR_VAULT,
@@ -25,6 +32,8 @@ import { formatTimecode } from '../../utils/time';
 import { ToolSheet } from './ToolSheet';
 
 interface StudioPanelProps {
+  project: ProjectState;
+  exportSettings: ExportSettings;
   actors: SceneActor[];
   studioConfig: StudioConfig;
   selectedActorId: string | null;
@@ -37,6 +46,7 @@ interface StudioPanelProps {
   onUpdateActor: (id: string, patch: Partial<SceneActor>) => void;
   onUpdateStudioConfig: (patch: Partial<StudioConfig>) => void;
   onApplyAutoDirector: (scenarioId: AutoDirectorScenarioId) => void;
+  onApplyProductionTemplate: (templateId: ProductionTemplateId, customTitle?: string) => void;
   onClearActorPath: (id: string) => void;
   onDeleteActor: (id: string) => void;
   onToggleRecordMotion: () => void;
@@ -47,9 +57,11 @@ interface StudioPanelProps {
   onClose: () => void;
 }
 
-type StudioTab = 'director' | 'cars' | 'people' | 'scene';
+type StudioTab = 'director' | 'cars' | 'people' | 'production' | 'scene';
 
 export const StudioPanel: React.FC<StudioPanelProps> = ({
+  project,
+  exportSettings,
   actors,
   studioConfig,
   selectedActorId,
@@ -62,6 +74,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   onUpdateActor,
   onUpdateStudioConfig,
   onApplyAutoDirector,
+  onApplyProductionTemplate,
   onClearActorPath,
   onDeleteActor,
   onToggleRecordMotion,
@@ -72,12 +85,17 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<StudioTab>('director');
+  const [templateTitle, setTemplateTitle] = useState('');
   const backdropInputRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
   const cfg = studioConfig ?? DEFAULT_STUDIO_CONFIG;
   const selectedActor = actors.find((a) => a.id === selectedActorId) || null;
   const actionLog = useMemo(() => buildActionTimelineLog(actors), [actors]);
+  const qaReport = useMemo(
+    () => runVideoDirectorAudit(project, exportSettings),
+    [project, exportSettings],
+  );
 
   // Smooth GSAP GPU-only stagger reveal on tab switch (honoring prefers-reduced-motion)
   useEffect(() => {
@@ -110,13 +128,14 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
         }}
       />
 
-      {/* 4-Tab Pro Studio Switcher */}
-      <div className="grid grid-cols-4 gap-1 mb-3 bg-[#141517] p-1 rounded-xl">
+      {/* 5-Tab Pro Studio Switcher */}
+      <div className="grid grid-cols-5 gap-1 mb-3 bg-[#141517] p-1 rounded-xl">
         {(
           [
-            ['director', 'الإخراج 3D'],
-            ['cars', `السيارات (${CAR_VAULT.length})`],
-            ['people', `الأشخاص (${PERSON_VAULT.length})`],
+            ['director', 'الإخراج'],
+            ['cars', `سيارات (${CAR_VAULT.length})`],
+            ['people', `أشخاص (${PERSON_VAULT.length})`],
+            ['production', `قوالب/QA`],
             ['scene', `السجل (${actionLog.length})`],
           ] as const
         ).map(([id, label]) => (
@@ -124,7 +143,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
             key={id}
             type="button"
             onClick={() => setTab(id)}
-            className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer truncate ${
+            className={`py-1.5 px-1 rounded-lg text-[10.5px] font-medium transition-colors cursor-pointer truncate ${
               tab === id
                 ? 'bg-[#00CAE0] text-[#09181C] font-semibold'
                 : 'text-[#BDBDBD] hover:text-white'
@@ -457,7 +476,149 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
           </div>
         )}
 
-        {/* TAB 4: SCENE ACTORS, SETTINGS & RECORDED ACTIONS LOG */}
+        {/* TAB 4: REUSABLE TEMPLATES, VIDEO MANIFEST & VIDEO DIRECTOR QA */}
+        {tab === 'production' && (
+          <div className="space-y-3">
+            {/* Manifest Viewer Link & Custom Template Title Input */}
+            <div data-gsap-card className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#22262B] border border-white/5">
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-semibold text-white truncate">
+                  منظومة الإنتاج (Video Manifest + QA)
+                </div>
+                <div className="text-[10px] text-[#9A9A9A]">
+                  قوالب قابلة لإعادة الاستخدام + مدقق Video Director المستقل
+                </div>
+              </div>
+              <a
+                href="/manifest-viewer.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-[#17363D] border border-[#00CAE0]/60 text-[#7DF3FF] text-[10.5px] font-semibold hover:bg-[#1E4750]"
+              >
+                فتح Manifest ↗
+              </a>
+            </div>
+
+            {/* Reusable Production Templates (Section 13 Priorities 3 & 4) */}
+            <div data-gsap-card className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[#9A9A9A]">
+                  المشهد المرجعي والقوالب (فصل المحتوى عن الحركة):
+                </span>
+              </div>
+              <input
+                type="text"
+                value={templateTitle}
+                onChange={(e) => setTemplateTitle(e.target.value)}
+                placeholder="عنوان مخصص اختياري (يُحقن داخل القالب)..."
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#191B1E] border border-white/10 text-[11.5px] text-white placeholder-[#777] focus:outline-none focus:border-[#00CAE0]"
+              />
+              <div className="space-y-1.5">
+                {PRODUCTION_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => onApplyProductionTemplate(tpl.id, templateTitle.trim() || undefined)}
+                    className="w-full text-right p-2.5 rounded-xl bg-[#25282D] hover:bg-[#2F343B] border border-white/5 hover:border-[#00CAE0]/70 transition cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-semibold text-white truncate">
+                        {tpl.name}
+                      </span>
+                      <span
+                        className={`text-[9.5px] px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+                          tpl.isReferenceScene
+                            ? 'bg-[#00CAE0] text-[#09181C]'
+                            : 'bg-[#00CAE0]/15 text-[#7DF3FF]'
+                        }`}
+                      >
+                        {tpl.badge}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-[#9A9A9A] mt-0.5">{tpl.subtitle}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Video Director Independent QA Report (Sections 9, 10 & 15) */}
+            <div data-gsap-card className="p-2.5 rounded-xl bg-[#202327] border border-white/5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] font-semibold text-[#EAEAEA]">
+                  تقرير Video Director QA للمشروع الحالي
+                </span>
+                <div className="flex items-center gap-1 text-[10px] tabular-nums">
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                    PASS {qaReport.summary.passedGates}
+                  </span>
+                  {qaReport.summary.failedGates > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-300">
+                      FAIL {qaReport.summary.failedGates}
+                    </span>
+                  )}
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                    NOT TESTED {qaReport.summary.notTestedGates}
+                  </span>
+                </div>
+              </div>
+
+              {/* Acceptance Gates */}
+              <div className="space-y-1">
+                {qaReport.acceptanceGates.map((gate) => (
+                  <div
+                    key={gate.id}
+                    className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-[#191B1F] text-[10.5px]"
+                  >
+                    <span className="text-[#D8D8D8] truncate">{gate.label}</span>
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
+                        gate.status === 'PASS'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : gate.status === 'FAIL'
+                            ? 'bg-red-500/20 text-red-300'
+                            : gate.status === 'NOT_TESTED'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-white/10 text-[#A8A8A8]'
+                      }`}
+                    >
+                      {gate.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Timestamped Findings */}
+              {qaReport.findings.length > 0 && (
+                <div className="space-y-1 pt-1 border-t border-white/10">
+                  <div className="text-[10.5px] text-[#9A9A9A]">
+                    ملاحظات المراجعة ({qaReport.findings.length}) — اضغط للانتقال للوقت:
+                  </div>
+                  {qaReport.findings.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => onJumpToTime(f.time)}
+                      className="w-full text-right p-2 rounded-lg bg-[#272A30] hover:bg-[#30343B] transition cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-semibold text-white truncate">
+                          [{f.severity}] {f.scene}
+                        </span>
+                        <span className="text-[10px] text-[#00CAE0] tabular-nums shrink-0" dir="ltr">
+                          {formatTimecode(f.time)}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-[#C8C8C8] mt-0.5">{f.description}</p>
+                      <p className="text-[9.5px] text-[#8FAAB0] mt-0.5">التعديل: {f.fix}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: SCENE ACTORS, SETTINGS & RECORDED ACTIONS LOG */}
         {tab === 'scene' && (
           <div className="space-y-3">
             {/* Scene Backdrop & Duration Controls */}

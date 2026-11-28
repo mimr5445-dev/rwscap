@@ -49,6 +49,10 @@ import {
   AutoDirectorScenarioId,
 } from './utils/studioEngine';
 import {
+  instantiateProductionTemplate,
+  ProductionTemplateId,
+} from './utils/productionManifest';
+import {
   clearProjectLocalStorage,
   deserializeProjectJson,
   loadProjectFromLocalStorage,
@@ -964,6 +968,28 @@ export default function App() {
     [commit, showToast],
   );
 
+  const handleApplyProductionTemplate = useCallback(
+    (templateId: ProductionTemplateId, customTitle?: string) => {
+      const { spec, projectSlice } = instantiateProductionTemplate(templateId, {
+        title: customTitle,
+      });
+      previewUntilRef.current = null;
+      setIsRecordingMotion(false);
+      commit((prev) => ({
+        ...prev,
+        ...projectSlice,
+      }));
+      setSelectedClipId(null);
+      setSelectedLayerId(null);
+      setSelectedActorId(projectSlice.sceneActors?.[0]?.id ?? null);
+      setCurrentTime(0);
+      setActiveTool(null);
+      setIsPlaying(true);
+      showToast(`تم تحميل «${spec.name}» مع انتقال وصوت متزامن`);
+    },
+    [commit, showToast],
+  );
+
   const hasAdjustments = Object.values(project.adjustments).some((v) => v !== 0);
   const hasFilter = project.filter.id !== 'original';
   const hasBackground = project.background.mode !== 'none';
@@ -1212,6 +1238,8 @@ export default function App() {
         {/* ===== ACTIVE BOTTOM TOOL SHEETS ===== */}
         {activeTool === 'studio' && (
           <StudioPanel
+            project={project}
+            exportSettings={exportSettings}
             actors={sceneActors}
             studioConfig={studioConfig}
             selectedActorId={selectedActorId}
@@ -1234,6 +1262,7 @@ export default function App() {
             }
             onUpdateStudioConfig={handleUpdateStudioConfig}
             onApplyAutoDirector={handleApplyAutoDirector}
+            onApplyProductionTemplate={handleApplyProductionTemplate}
             onClearActorPath={(id) => {
               commit((prev) => ({
                 ...prev,

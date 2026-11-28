@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-11-27",
+  "implementationModule": "src/utils/productionManifest.ts",
+  "templates": [
+    {
+      "id": "desert-station-reference",
+      "isReferenceScene": true,
+      "name": "المشهد المرجعي — قصة محطة الصحراء المتكاملة",
+      "purpose": "مشهد مرجعي كامل يحقق جميع شروط البند 13 (خلفية + عناصر متحركة + نصوص + انتقال + مؤثر بصري + صوت متزامن + مدة 12s)",
+      "inputs": ["title", "subtitle", "duration", "carModel", "personModel", "lighting", "filmStyle", "cameraPreset", "audioPreset"],
+      "defaultDurationSec": 12,
+      "motionRules": {
+        "cameraPreset": "hero-reveal",
+        "motionEase": "power2.inOut",
+        "transitionOut": { "id": "dissolve", "duration": 0.7 },
+        "audioSync": "cinematic synth (fadeIn 0.8s, fadeOut 1.2s, vol 62%)"
+      },
+      "outputs": "Complete ProjectState slice (2 clips + dissolve transition + 3 timed 3D actors + 2 animated Arabic text layers + subtle HUD overlay + synchronized soundtrack)",
+      "qualityGate": "Must pass runVideoDirectorAudit with 0 Critical/High issues"
+    },
+    {
+      "id": "anatomy-3d-explainer",
+      "isReferenceScene": false,
+      "name": "قالب الشرح التفكيكي 3D (Anatomy Reveal)",
+      "purpose": "قالب قابل لإعادة الاستخدام لعرض أي مركبة بتفكيك أجزائها ثلاثية الأبعاد مع دوران 360° ومخطط هندسي",
+      "inputs": ["title", "subtitle", "duration", "carModel", "lighting", "audioPreset"],
+      "defaultDurationSec": 10,
+      "motionRules": {
+        "cameraPreset": "orbit",
+        "motionEase": "back.out",
+        "autoExplodePulse": true,
+        "transitionOut": { "id": "zoom-in", "duration": 0.6 },
+        "audioSync": "ambient synth (fadeIn 0.9s, fadeOut 1.2s, vol 55%)"
+      },
+      "outputs": "Complete ProjectState slice with Anatomy blueprint HUD & 360° 3D explode choreography",
+      "qualityGate": "Must pass runVideoDirectorAudit with 0 Critical/High issues"
+    },
+    {
+      "id": "cyber-highway-promo",
+      "isReferenceScene": false,
+      "name": "قالب إعلان الطريق الليلي (Cyber HUD Promo)",
+      "purpose": "قالب ترويجي سريع بإضاءة ليلية ومصابيح أمامية 3D ورادار تتبع HUD ومطاردة ثنائية",
+      "inputs": ["title", "subtitle", "duration", "carModel", "audioPreset"],
+      "defaultDurationSec": 10,
+      "motionRules": {
+        "cameraPreset": "dolly-push",
+        "motionEase": "expo.inOut",
+        "lighting": "night",
+        "filmStyle": "cyber-hud",
+        "transitionOut": { "id": "wipe", "duration": 0.5 },
+        "audioSync": "pulse synth (fadeIn 0.4s, fadeOut 1.0s, vol 65%)"
+      },
+      "outputs": "Complete ProjectState slice with night 3D headlights, HUD tracking reticle & beat-matched audio",
+      "qualityGate": "Must pass runVideoDirectorAudit with 0 Critical/High issues"
+    }
+  ]
+}
