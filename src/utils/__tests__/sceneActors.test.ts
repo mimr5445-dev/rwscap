@@ -13,7 +13,13 @@ import {
   evaluateActorAtTime,
   PERSON_VAULT,
   recordActorKeyframe,
+  sampleActorSmoothPath,
 } from '../sceneActors';
+import {
+  computeScreenHeadingDeg,
+  getHighwayCurbs,
+  isPointOnDrivableRoad,
+} from '../roadPhysics';
 import {
   deserializeProjectJson,
   serializeProjectJson,
@@ -145,5 +151,81 @@ describe('Interactive Scene Studio — Vault & Motion Engine', () => {
     expect(parsed.data?.project.sceneActors).toHaveLength(1);
     expect(parsed.data?.project.sceneActors?.[0].keyframes).toHaveLength(2);
     expect(parsed.data?.project.clips[0].srcUrl).toBe('/scenes/desert-station.jpg');
+  });
+
+  it('produces zero heading snaps and exact tangent-aligned motion (no crab-walking) at 60fps across curved turns & fuel stops', () => {
+    const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
+    let sedan = createActorFromVault('car', 'sedan', 0, { x: 8, y: se(8) }, 'c-smooth');
+    sedan = recordActorKeyframe(sedan, 2.2, 21, se(21));
+    sedan = recordActorKeyframe(sedan, 3.8, 31, 56.6);
+    sedan = recordActorKeyframe(sedan, 4.9, 36.5, 56.8);
+    sedan = recordActorKeyframe(sedan, 5.8, 41.5, 59.0);
+    sedan = recordActorKeyframe(sedan, 7.6, 41.5, 59.0);
+    sedan = recordActorKeyframe(sedan, 8.9, 46.8, 62.6);
+    sedan = recordActorKeyframe(sedan, 10.1, 53.5, se(53.5));
+    sedan = recordActorKeyframe(sedan, 12.0, 78, se(78));
+
+    const dt = 1 / 60;
+    let prevPose = evaluateActorAtTime(sedan, 0, 'power2.inOut', '3:4');
+    let maxFrameHeadingDelta = 0;
+    let maxTangentError = 0;
+    let maxFrameSpeedJump = 0;
+    let prevVel = 0;
+
+    for (let step = 1; step <= Math.round(12 / dt); step++) {
+      const t = step * dt;
+      const pose = evaluateActorAtTime(sedan, t, 'power2.inOut', '3:4');
+
+      // 1. Heading continuity: ZERO instant angle snaps even across stop->resume at t=7.6s!
+      const rawDiff = ((pose.angleDeg - prevPose.angleDeg + 540) % 360) - 180;
+      maxFrameHeadingDelta = Math.max(maxFrameHeadingDelta, Math.abs(rawDiff));
+
+      // 2. Exact tangent alignment (no crab-walking sideways!) during active cruise
+      const dx = pose.x - prevPose.x;
+      const dy = pose.y - prevPose.y;
+      const stepDist = Math.hypot(dx * 0.75, dy);
+      const instantVel = stepDist / dt;
+      if (step > 1) {
+        maxFrameSpeedJump = Math.max(maxFrameSpeedJump, Math.abs(instantVel - prevVel));
+      }
+      prevVel = instantVel;
+
+      if (pose.isMoving && stepDist > 0.08 && Math.abs(t - 7.6) > 0.7) {
+        const trueVelAngle = computeScreenHeadingDeg(dx, dy, '3:4');
+        const tanErr = Math.abs(((pose.angleDeg - trueVelAngle + 540) % 360) - 180);
+        maxTangentError = Math.max(maxTangentError, tanErr);
+      }
+
+      // 3. Every single interpolated frame along the smooth curve stays strictly inside drivable asphalt/apron!
+      expect(isPointOnDrivableRoad(pose.x, pose.y, 'desert-station')).toBe(true);
+      prevPose = pose;
+    }
+
+    expect(maxFrameHeadingDelta).toBeLessThan(3.5);
+    expect(maxTangentError).toBeLessThan(3.5);
+    expect(maxFrameSpeedJump).toBeLessThan(1.5);
+  });
+
+  it('samples smooth curved trajectory points for preview guides without sharp polygon vertices', () => {
+    const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
+    let car = createActorFromVault('car', 'sedan', 0, { x: 8, y: se(8) }, 'c-guide');
+    car = recordActorKeyframe(car, 2.2, 21, se(21));
+    car = recordActorKeyframe(car, 3.8, 31, 56.6);
+    car = recordActorKeyframe(car, 5.8, 41.5, 59.0);
+
+    const pts = sampleActorSmoothPath(car, '3:4');
+    expect(pts.length).toBeGreaterThan(30);
+    expect(pts[0].x).toBeCloseTo(8, 1);
+    expect(pts[pts.length - 1].x).toBeCloseTo(41.5, 1);
+  });
+
+  it('keeps pedestrian walkPhase synced proportionally to natural stride cadence', () => {
+    let person = createActorFromVault('person', 'attendant', 0, { x: 56, y: 50.8 }, 'p-cadence');
+    person = recordActorKeyframe(person, 3.0, 48, 52.4);
+
+    const mid = evaluateActorAtTime(person, 1.5, 'power2.inOut', '3:4');
+    // ~3.1% visual distance at midpoint * 2.4 rad/% ≈ 7.4 rad (~1.2 full human gait cycles — zero slow-mo moonwalk!)
+    expect(mid.walkPhase).toBeGreaterThan(6);
+    expect(mid.walkPhase).toBeLessThan(14);
   });
 });

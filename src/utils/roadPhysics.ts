@@ -638,26 +638,34 @@ export function buildNaturalRoadRoute(
 
   const waypoints: Point2D[] = [];
 
-  // Highway -> Station Apron: route smoothly through the curved station driveway entrance!
+  // Highway -> Station Apron: graceful curved turn-in matching a real car's turning radius!
   if (startInfo.zone !== 'station-apron' && targetInfo.zone === 'station-apron') {
-    const entryX = start.x < 38 ? 28 : 50;
-    const entryPt: Point2D =
-      start.x < 38
-        ? { x: entryX, y: Number((getHighwayCenterY(entryX) - 2.2).toFixed(2)) }
-        : { x: entryX, y: Number((getHighwayCenterY(entryX) - 4.5).toFixed(2)) };
-    if (Math.hypot(entryPt.x - start.x, entryPt.y - start.y) > 4) {
-      waypoints.push(entryPt);
+    if (start.x < 36) {
+      // Approach along SE lane to driveway mouth, then arc gently up into the fuel bay
+      const mouthX = clamp(Math.max(start.x + 8, 24), 22, 30);
+      const mouthY = Number(getHighwayCurbs(mouthX).laneSeY.toFixed(2));
+      if (Math.hypot(mouthX - start.x, mouthY - start.y) > 5) {
+        waypoints.push({ x: Number(mouthX.toFixed(2)), y: mouthY });
+      }
+      waypoints.push({ x: 33.5, y: 57.8 });
+    } else {
+      // Approaching from right/east side: curve cleanly through east driveway mouth
+      waypoints.push({ x: 51.0, y: 63.4 });
+      waypoints.push({ x: 47.5, y: 57.6 });
     }
     waypoints.push({ x: targetInfo.x, y: targetInfo.y });
   }
-  // Station Apron -> Highway: merge smoothly back down the paved driveway before joining the highway lane!
+  // Station Apron -> Highway: roll smoothly forward through the paved driveway exit & merge into lane!
   else if (startInfo.zone === 'station-apron' && targetInfo.zone !== 'station-apron') {
-    const exitPt: Point2D =
-      targetInfo.x >= 46
-        ? { x: 48, y: 63.8 }
-        : { x: 26, y: 55.2 };
-    if (Math.hypot(exitPt.x - start.x, exitPt.y - start.y) > 4) {
-      waypoints.push(exitPt);
+    if (targetInfo.x >= 44) {
+      waypoints.push({ x: 49.0, y: 61.8 });
+      const mergeX = clamp(Math.min(targetInfo.x - 6, 58), 53, 62);
+      const mergeY = Number(getHighwayCurbs(mergeX).laneSeY.toFixed(2));
+      if (Math.hypot(targetInfo.x - mergeX, targetInfo.y - mergeY) > 5) {
+        waypoints.push({ x: Number(mergeX.toFixed(2)), y: mergeY });
+      }
+    } else {
+      waypoints.push({ x: 27.5, y: 56.2 });
     }
     waypoints.push({ x: targetInfo.x, y: targetInfo.y });
   }
