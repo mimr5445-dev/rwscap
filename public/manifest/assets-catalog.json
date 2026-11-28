@@ -6,14 +6,34 @@
     {
       "assetId": "backdrop_desert_station_01",
       "type": "scene_backdrop_image",
-      "name": "محطة وقود الصحراء الإيزومترية",
+      "name": "محطة وقود الصحراء الإيزومترية (الأصلية)",
       "path": "/scenes/desert-station.jpg",
       "format": "JPEG",
       "dimensions": { "width": 736, "height": 981, "aspectRatio": "3:4" },
       "fileSizeBytes": 47227,
-      "suitableFor": "مشاهد السفر، القصص التفاعلية للسيارات والأشخاص، والعروض الإيزومترية 3D",
+      "suitableFor": "المرجع البصري للسيارة الثابتة المرسومة في الخلفية وإضاءتها وزاويتها",
       "notSuitableFor": "المشاهد البحرية أو المدن الليلية الكثيفة دون تغيير الإضاءة",
       "license": "User-supplied workspace asset"
+    },
+    {
+      "assetId": "backdrop_desert_station_clean_02",
+      "type": "scene_backdrop_image",
+      "name": "محطة وقود الصحراء — شارع نظيف بدون السيارة الثابتة",
+      "path": "/scenes/desert-station-clean.jpg",
+      "format": "JPEG",
+      "dimensions": { "width": 736, "height": 981, "aspectRatio": "3:4" },
+      "suitableFor": "خلفية التحريك النشطة عند تفعيل خيار إخفاء السيارة الثابتة (hideStaticCar)",
+      "notSuitableFor": "المقارنة المرجعية مع السيارة الثابتة الأصلية",
+      "license": "Derived in-workspace from user-supplied desert-station.jpg"
+    },
+    {
+      "assetId": "vehicles_people_library_file",
+      "type": "modular_asset_library_json",
+      "name": "ملف مكتبة الآليات والأشخاص والأصوات المرافقة",
+      "path": "/manifest/vehicles-people-library.json",
+      "format": "JSON",
+      "suitableFor": "إنشاء وحذف وتصدير واستيراد الآليات (8 أشكال متطابقة مع أسلوب الصورة) والأشخاص (6) و12 صوت آليات مرافق",
+      "license": "Project internal asset catalog"
     },
     {
       "assetId": "demo_worldmap_telemetry",

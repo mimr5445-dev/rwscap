@@ -175,8 +175,9 @@ export function deserializeProjectJson(raw: string): {
         )
         .map((a) => ({
           ...a,
+          customSoundUrl: stripTransientBlobUrl(a.customSoundUrl),
           scale: Number.isFinite(a.scale) ? Math.min(1.8, Math.max(0.5, a.scale)) : 1,
-          speed: Number.isFinite(a.speed) ? Math.min(50, Math.max(3, a.speed)) : 14,
+          speed: Number.isFinite(a.speed) ? Math.min(25, Math.max(1.5, a.speed)) : 8.5,
           appearTime: Number.isFinite(a.appearTime) ? Math.max(0, a.appearTime) : 0,
           keyframes: a.keyframes
             .slice(0, 400)
@@ -239,6 +240,18 @@ export function deserializeProjectJson(raw: string): {
       typeof rawStudio?.particles === 'boolean'
         ? rawStudio.particles
         : DEFAULT_STUDIO_CONFIG.particles,
+    enforceRoadPhysics:
+      typeof rawStudio?.enforceRoadPhysics === 'boolean'
+        ? rawStudio.enforceRoadPhysics
+        : DEFAULT_STUDIO_CONFIG.enforceRoadPhysics,
+    hideStaticCar:
+      typeof rawStudio?.hideStaticCar === 'boolean'
+        ? rawStudio.hideStaticCar
+        : DEFAULT_STUDIO_CONFIG.hideStaticCar,
+    actorSoundsEnabled:
+      typeof rawStudio?.actorSoundsEnabled === 'boolean'
+        ? rawStudio.actorSoundsEnabled
+        : DEFAULT_STUDIO_CONFIG.actorSoundsEnabled,
   };
 
   const hydratedProject: ProjectState = {

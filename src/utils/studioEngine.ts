@@ -14,6 +14,7 @@ import {
   evaluateActorAtTime,
   recordActorKeyframe,
 } from './sceneActors';
+import { getHighwayCurbs } from './roadPhysics';
 import { clamp } from './time';
 
 export interface StudioCameraTransform {
@@ -361,20 +362,26 @@ export interface AutoDirectorScenario {
 export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
   {
     id: 'desert-chase',
-    title: 'مطاردة الطريق الصحراوي',
-    subtitle: 'كوبيه + دورية بأضواء 3D + تتبع GSAP',
+    title: 'حركة الطريق الصحراوي (مسارين)',
+    subtitle: 'كوبيه + دورية في المسار السفلي + شاحنة في المسار المعاكس',
     badge: 'Shotcraft',
     build: () => {
-      let sport = createActorFromVault('car', 'sport', 0, { x: 8, y: 50 }, 'dir-chase-sport', 0);
-      sport = recordActorKeyframe(sport, 3.2, 46, 67, { actionLabel: 'تجاوز سريع أمام المحطة' });
-      sport = recordActorKeyframe(sport, 6.8, 88, 89, { actionLabel: 'انطلاقة نحو الأفق' });
+      const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
+      const nw = (x: number) => Number(getHighwayCurbs(x).laneNwY.toFixed(2));
 
-      let police = createActorFromVault('car', 'police', 0.4, { x: 6, y: 49 }, 'dir-chase-police', 1);
-      police = recordActorKeyframe(police, 3.8, 41, 65, { actionLabel: 'ملاحقة بأضواء الطوارئ' });
-      police = recordActorKeyframe(police, 7.6, 82, 86, { actionLabel: 'إغلاق المسار' });
+      let sport = createActorFromVault('car', 'sport', 0, { x: 10, y: se(10) }, 'dir-chase-sport', 0);
+      sport = recordActorKeyframe(sport, 4.5, 48, se(48), { actionLabel: 'عبور سلس أمام المحطة' });
+      sport = recordActorKeyframe(sport, 9.2, 88, se(88), { actionLabel: 'مواصلة الطريق السريع' });
 
-      let attendant = createActorFromVault('person', 'attendant', 0, { x: 54, y: 48 }, 'dir-chase-watch', 0);
-      attendant = recordActorKeyframe(attendant, 3.5, 48, 53, { actionLabel: 'مراقبة المطاردة' });
+      let police = createActorFromVault('car', 'police', 1.4, { x: 8, y: se(8) }, 'dir-chase-police', 1);
+      police = recordActorKeyframe(police, 6.0, 44, se(44), { actionLabel: 'مراقبة المسار السفلي' });
+      police = recordActorKeyframe(police, 10.8, 82, se(82), { actionLabel: 'مواكبة منتظمة داخل الخط' });
+
+      let truck = createActorFromVault('car', 'truck', 0.2, { x: 88, y: nw(88) }, 'dir-chase-truck', 2);
+      truck = recordActorKeyframe(truck, 10.5, 16, nw(16), { actionLabel: 'عبور شاحنة بالمسار العلوي' });
+
+      let attendant = createActorFromVault('person', 'attendant', 0, { x: 56, y: 50.8 }, 'dir-chase-watch', 0);
+      attendant = recordActorKeyframe(attendant, 4.8, 51, 51.8, { actionLabel: 'مشي هادئ على رصيف المحطة' });
 
       return {
         studioConfig: {
@@ -382,12 +389,15 @@ export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
           cameraPreset: 'follow',
           lighting: 'sunset',
           filmStyle: 'cinema-35mm',
-          motionEase: 'expo.inOut',
+          motionEase: 'power2.inOut',
           explodeAmount: 0,
           autoExplodePulse: false,
           particles: true,
+          enforceRoadPhysics: true,
+          hideStaticCar: true,
+          actorSoundsEnabled: true,
         },
-        actors: [sport, police, attendant],
+        actors: [sport, police, truck, attendant],
         filterId: 'warm',
       };
     },
@@ -398,12 +408,12 @@ export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
     subtitle: 'تفكيك أجزاء المركبة 3D + دوران 360° + مخطط',
     badge: 'Anatomy',
     build: () => {
-      let heroCar = createActorFromVault('car', 'sport', 0, { x: 46, y: 60 }, 'dir-anat-car', 0);
-      heroCar = { ...heroCar, scale: 1.45 };
-      heroCar = recordActorKeyframe(heroCar, 6.0, 50, 62, { actionLabel: 'عرض تفكيكي للأجزاء' });
+      let heroCar = createActorFromVault('car', 'sport', 0, { x: 42, y: 56.4 }, 'dir-anat-car', 0);
+      heroCar = { ...heroCar, scale: 1.38 };
+      heroCar = recordActorKeyframe(heroCar, 6.5, 45, 57.6, { actionLabel: 'عرض تفكيكي في ساحة المحطة' });
 
-      let explorer = createActorFromVault('person', 'photographer', 0, { x: 62, y: 55 }, 'dir-anat-photo', 0);
-      explorer = recordActorKeyframe(explorer, 4.5, 58, 58, { actionLabel: 'توثيق النموذج' });
+      let explorer = createActorFromVault('person', 'photographer', 0, { x: 58, y: 51.0 }, 'dir-anat-photo', 0);
+      explorer = recordActorKeyframe(explorer, 5.5, 53, 52.2, { actionLabel: 'توثيق النموذج من الرصيف' });
 
       return {
         studioConfig: {
@@ -415,6 +425,9 @@ export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
           explodeAmount: 0.65,
           autoExplodePulse: true,
           particles: true,
+          enforceRoadPhysics: true,
+          hideStaticCar: true,
+          actorSoundsEnabled: true,
         },
         actors: [heroCar, explorer],
         filterId: 'slate',
@@ -424,15 +437,20 @@ export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
   {
     id: 'cyber-night',
     title: 'قيادة ليلية HUD + سايبر',
-    subtitle: 'إضاءة ليلية ومصابيح أمامية 3D + رادار تتبع',
+    subtitle: 'إضاءة ليلية ومصابيح أمامية 3D + التزام كامل بالمسار',
     badge: 'MG-15',
     build: () => {
-      let pickup = createActorFromVault('car', 'pickup', 0, { x: 12, y: 52 }, 'dir-cyber-pickup', 0);
-      pickup = recordActorKeyframe(pickup, 3.0, 44, 53, { actionLabel: 'دخول ساحة الوقود ليلاً' });
-      pickup = recordActorKeyframe(pickup, 6.5, 78, 83, { actionLabel: 'مغادرة الطريق السريع' });
+      const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
+      const nw = (x: number) => Number(getHighwayCurbs(x).laneNwY.toFixed(2));
 
-      let moto = createActorFromVault('car', 'moto', 0.8, { x: 84, y: 86 }, 'dir-cyber-moto', 1);
-      moto = recordActorKeyframe(moto, 4.5, 36, 62, { actionLabel: 'عبور معاكس سريع' });
+      let pickup = createActorFromVault('car', 'pickup', 0, { x: 12, y: se(12) }, 'dir-cyber-pickup', 0);
+      pickup = recordActorKeyframe(pickup, 2.8, 28, se(28) - 2.2, { actionLabel: 'انعطاف لمدخل المحطة' });
+      pickup = recordActorKeyframe(pickup, 5.4, 41, 56.2, { actionLabel: 'توقف في ساحة الوقود ليلاً' });
+      pickup = recordActorKeyframe(pickup, 7.6, 48, 64.0, { actionLabel: 'خروج سلس للشارع' });
+      pickup = recordActorKeyframe(pickup, 11.2, 82, se(82), { actionLabel: 'انطلاقة على المسار السفلي' });
+
+      let moto = createActorFromVault('car', 'moto', 0.8, { x: 86, y: nw(86) }, 'dir-cyber-moto', 1);
+      moto = recordActorKeyframe(moto, 8.8, 18, nw(18), { actionLabel: 'عبور معاكس بالمسار العلوي' });
 
       return {
         studioConfig: {
@@ -440,10 +458,13 @@ export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
           cameraPreset: 'dolly-push',
           lighting: 'night',
           filmStyle: 'cyber-hud',
-          motionEase: 'power3.out',
+          motionEase: 'power2.inOut',
           explodeAmount: 0,
           autoExplodePulse: false,
           particles: true,
+          enforceRoadPhysics: true,
+          hideStaticCar: true,
+          actorSoundsEnabled: true,
         },
         actors: [pickup, moto],
         filterId: 'cyber',
@@ -452,22 +473,26 @@ export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
   },
   {
     id: 'station-story',
-    title: 'قصة محطة الصحراء',
-    subtitle: 'وصول سيدان للتزود بالوقود + افتتاحية درون',
+    title: 'قصة محطة الصحراء الطبيعية',
+    subtitle: 'وصول سيدان بهدوء للتزود بالوقود دون لمس الرصيف',
     badge: 'Huashu',
     build: () => {
-      let sedan = createActorFromVault('car', 'sedan', 0, { x: 14, y: 53 }, 'dir-story-sedan', 0);
-      sedan = recordActorKeyframe(sedan, 2.2, 37, 63, { actionLabel: 'الانعطاف للمحطة' });
-      sedan = recordActorKeyframe(sedan, 4.2, 43, 52, { actionLabel: 'التوقف عند المضخة' });
-      sedan = recordActorKeyframe(sedan, 7.5, 43, 52, { actionLabel: 'تعبئة الوقود' });
-      sedan = recordActorKeyframe(sedan, 10.5, 80, 84, { actionLabel: 'استكمال الرحلة' });
+      const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
+      const nw = (x: number) => Number(getHighwayCurbs(x).laneNwY.toFixed(2));
 
-      let attendant = createActorFromVault('person', 'attendant', 0, { x: 58, y: 47 }, 'dir-story-att', 0);
-      attendant = recordActorKeyframe(attendant, 3.4, 58, 47, { actionLabel: 'انتظار الوصول' });
-      attendant = recordActorKeyframe(attendant, 5.2, 48, 52, { actionLabel: 'خدمة السيارة' });
+      let sedan = createActorFromVault('car', 'sedan', 0, { x: 10, y: se(10) }, 'dir-story-sedan', 0);
+      sedan = recordActorKeyframe(sedan, 2.4, 27, se(27) - 2.1, { actionLabel: 'الانعطاف بمدخل المحطة' });
+      sedan = recordActorKeyframe(sedan, 4.6, 40, 56.2, { actionLabel: 'التوقف الهادئ عند المضخة' });
+      sedan = recordActorKeyframe(sedan, 7.4, 40, 56.2, { actionLabel: 'تعبئة الوقود' });
+      sedan = recordActorKeyframe(sedan, 9.2, 48, 63.8, { actionLabel: 'الاندماج السلس بالشارع' });
+      sedan = recordActorKeyframe(sedan, 11.8, 76, se(76), { actionLabel: 'استكمال الرحلة بالمسار السفلي' });
 
-      let traveler = createActorFromVault('person', 'traveler', 4.3, { x: 42, y: 55 }, 'dir-story-trav', 1);
-      traveler = recordActorKeyframe(traveler, 6.8, 56, 48, { actionLabel: 'الذهاب إلى المتجر' });
+      let van = createActorFromVault('car', 'van', 1.0, { x: 88, y: nw(88) }, 'dir-story-van', 1);
+      van = recordActorKeyframe(van, 11.6, 16, nw(16), { actionLabel: 'مرور فان بالمسار العلوي' });
+
+      let attendant = createActorFromVault('person', 'attendant', 0, { x: 56, y: 50.8 }, 'dir-story-att', 0);
+      attendant = recordActorKeyframe(attendant, 4.2, 56, 50.8, { actionLabel: 'انتظار على الرصيف' });
+      attendant = recordActorKeyframe(attendant, 6.4, 48, 52.6, { actionLabel: 'مشي هادئ لخدمة السيارة' });
 
       return {
         studioConfig: {
@@ -479,8 +504,11 @@ export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
           explodeAmount: 0,
           autoExplodePulse: false,
           particles: true,
+          enforceRoadPhysics: true,
+          hideStaticCar: true,
+          actorSoundsEnabled: true,
         },
-        actors: [sedan, attendant, traveler],
+        actors: [sedan, van, attendant],
         filterId: 'original',
       };
     },

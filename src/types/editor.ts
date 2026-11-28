@@ -52,7 +52,15 @@ export type ActiveTool =
 
 export type ActorKind = 'car' | 'person';
 
-export type CarModelId = 'sedan' | 'sport' | 'pickup' | 'van' | 'police' | 'moto';
+export type CarModelId =
+  | 'sedan'
+  | 'sport'
+  | 'pickup'
+  | 'suv'
+  | 'truck'
+  | 'van'
+  | 'police'
+  | 'moto';
 
 export type PersonModelId =
   | 'traveler'
@@ -61,6 +69,49 @@ export type PersonModelId =
   | 'explorer'
   | 'photographer'
   | 'biker';
+
+export type ActorSoundId =
+  | 'engine_sedan'
+  | 'engine_pickup'
+  | 'engine_suv'
+  | 'engine_truck'
+  | 'engine_van'
+  | 'engine_sport'
+  | 'siren_police'
+  | 'engine_moto'
+  | 'person_footsteps'
+  | 'person_service'
+  | 'person_camera'
+  | 'silent';
+
+export interface LibraryAsset {
+  id: string;
+  kind: ActorKind;
+  modelId: CarModelId | PersonModelId;
+  name: string;
+  subtitle: string;
+  primaryColor: string;
+  accentColor: string;
+  defaultScale: number;
+  /** Natural travel speed in canvas-% per second */
+  defaultSpeed: number;
+  soundId: ActorSoundId;
+  /** Optional custom uploaded audio URL or data URI */
+  customSoundUrl?: string;
+  builtIn?: boolean;
+}
+
+export interface ActorSoundProfile {
+  id: ActorSoundId;
+  name: string;
+  category: 'vehicle' | 'person';
+  description: string;
+  baseFreqHz: number;
+  rpmBoostHz: number;
+  filterHz: number;
+  waveform: OscillatorType;
+  gain: number;
+}
 
 export type StudioEngineMode = '3d' | '2d';
 
@@ -103,6 +154,12 @@ export interface StudioConfig {
   autoExplodePulse: boolean;
   /** 3D atmospheric dust & light motes */
   particles: boolean;
+  /** Strictly constrain vehicles to asphalt lanes/apron and block climbing sidewalks */
+  enforceRoadPhysics?: boolean;
+  /** Seamlessly replace the baked-in static background car with clean asphalt */
+  hideStaticCar?: boolean;
+  /** Automatically synthesize vehicle engine & person footstep sounds during playback/export */
+  actorSoundsEnabled?: boolean;
 }
 
 export interface ActorKeyframe {
@@ -118,14 +175,20 @@ export interface ActorKeyframe {
 
 export interface SceneActor {
   id: string;
+  /** Optional link to the asset catalog item (supports custom created assets) */
+  assetId?: string;
   kind: ActorKind;
   modelId: CarModelId | PersonModelId;
   name: string;
   primaryColor: string;
   accentColor: string;
+  /** Paired vehicle engine or character sound profile */
+  soundId?: ActorSoundId;
+  /** Optional custom uploaded audio URL */
+  customSoundUrl?: string;
   /** Visual scale multiplier (0.6..1.8) */
   scale: number;
-  /** Auto-travel speed in canvas-% per second when using tap-to-move */
+  /** Natural auto-travel speed in canvas-% per second when using tap-to-move */
   speed: number;
   /** Timeline timestamp when this actor enters the scene */
   appearTime: number;
@@ -316,6 +379,9 @@ export const DEFAULT_STUDIO_CONFIG: StudioConfig = {
   explodeAmount: 0,
   autoExplodePulse: false,
   particles: true,
+  enforceRoadPhysics: true,
+  hideStaticCar: true,
+  actorSoundsEnabled: true,
 };
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {

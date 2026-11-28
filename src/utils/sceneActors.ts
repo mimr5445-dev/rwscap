@@ -1,16 +1,35 @@
 import {
   ActorKeyframe,
   ActorKind,
+  ActorSoundId,
+  AspectRatioId,
   CarModelId,
+  LibraryAsset,
   PersonModelId,
   SceneActor,
   StudioEaseId,
 } from '../types/editor';
+import {
+  DEFAULT_PEOPLE_LIBRARY,
+  DEFAULT_VEHICLES_LIBRARY,
+  getDefaultSoundForModel,
+} from './assetLibrary';
 import { easeInOutCubic } from './easing';
+import {
+  buildNaturalRoadRoute,
+  computeScreenHeadingDeg,
+  computeVisualDistance,
+  constrainPersonToWalkway,
+  constrainVehicleToRoad,
+  describeRoadZone,
+  getHighwayCurbs,
+  lerpAngleDeg,
+} from './roadPhysics';
 import { evaluateGsapEase } from './studioEngine';
 import { clamp } from './time';
 
 export interface VaultEntry<T extends CarModelId | PersonModelId = CarModelId | PersonModelId> {
+  id: string;
   kind: ActorKind;
   modelId: T;
   name: string;
@@ -18,157 +37,106 @@ export interface VaultEntry<T extends CarModelId | PersonModelId = CarModelId | 
   primaryColor: string;
   accentColor: string;
   defaultScale: number;
-  defaultSpeed: number; // canvas-% per second
+  defaultSpeed: number; // natural canvas-% per second
+  soundId: ActorSoundId;
 }
 
-export const CAR_VAULT: VaultEntry<CarModelId>[] = [
-  {
-    kind: 'car',
-    modelId: 'sedan',
-    name: 'سيدان كلاسيكية',
-    subtitle: 'بيج صحراوي',
-    primaryColor: '#C5B49A',
-    accentColor: '#6C645A',
-    defaultScale: 1,
-    defaultSpeed: 18,
-  },
-  {
-    kind: 'car',
-    modelId: 'sport',
-    name: 'كوبيه رياضية',
-    subtitle: 'مرجاني سريع',
-    primaryColor: '#E16D65',
-    accentColor: '#3A3A40',
-    defaultScale: 1,
-    defaultSpeed: 24,
-  },
-  {
-    kind: 'car',
-    modelId: 'pickup',
-    name: 'شاحنة بيك-أب',
-    subtitle: 'دفع رباعي',
-    primaryColor: '#7D958B',
-    accentColor: '#3F4C47',
-    defaultScale: 1.08,
-    defaultSpeed: 16,
-  },
-  {
-    kind: 'car',
-    modelId: 'van',
-    name: 'فان رحلات',
-    subtitle: 'تخييم وسفر',
-    primaryColor: '#7395B5',
-    accentColor: '#F2ECE1',
-    defaultScale: 1.12,
-    defaultSpeed: 14,
-  },
-  {
-    kind: 'car',
-    modelId: 'police',
-    name: 'دورية الطريق',
-    subtitle: 'إضاءة طوارئ',
-    primaryColor: '#ECECE8',
-    accentColor: '#272D36',
-    defaultScale: 1.02,
-    defaultSpeed: 22,
-  },
-  {
-    kind: 'car',
-    modelId: 'moto',
-    name: 'دراجة صحراوية',
-    subtitle: 'خفيفة وسريعة',
-    primaryColor: '#D98E45',
-    accentColor: '#2B2B2E',
-    defaultScale: 0.9,
-    defaultSpeed: 23,
-  },
-];
+export const CAR_VAULT: VaultEntry<CarModelId>[] = DEFAULT_VEHICLES_LIBRARY.map((v) => ({
+  id: v.id,
+  kind: 'car',
+  modelId: v.modelId as CarModelId,
+  name: v.name,
+  subtitle: v.subtitle,
+  primaryColor: v.primaryColor,
+  accentColor: v.accentColor,
+  defaultScale: v.defaultScale,
+  defaultSpeed: v.defaultSpeed,
+  soundId: v.soundId,
+}));
 
-export const PERSON_VAULT: VaultEntry<PersonModelId>[] = [
-  {
-    kind: 'person',
-    modelId: 'traveler',
-    name: 'مسافر بحقيبة',
-    subtitle: 'رحالة الطريق',
-    primaryColor: '#D97262',
-    accentColor: '#3D4852',
-    defaultScale: 1,
-    defaultSpeed: 9,
-  },
-  {
-    kind: 'person',
-    modelId: 'attendant',
-    name: 'عامل المحطة',
-    subtitle: 'زي المحطة',
-    primaryColor: '#3C7E8C',
-    accentColor: '#E6D4B8',
-    defaultScale: 1,
-    defaultSpeed: 8.5,
-  },
-  {
-    kind: 'person',
-    modelId: 'driver',
-    name: 'سائق بالسترة',
-    subtitle: 'سترة جلدية',
-    primaryColor: '#5B4B44',
-    accentColor: '#D9B98B',
-    defaultScale: 1,
-    defaultSpeed: 9.5,
-  },
-  {
-    kind: 'person',
-    modelId: 'explorer',
-    name: 'مستكشف الصحراء',
-    subtitle: 'قبعة شمسية',
-    primaryColor: '#B89B6A',
-    accentColor: '#574636',
-    defaultScale: 1,
-    defaultSpeed: 8.5,
-  },
-  {
-    kind: 'person',
-    modelId: 'photographer',
-    name: 'مصوّر صحفي',
-    subtitle: 'يحمل كاميرا',
-    primaryColor: '#53687E',
-    accentColor: '#22262B',
-    defaultScale: 1,
-    defaultSpeed: 8,
-  },
-  {
-    kind: 'person',
-    modelId: 'biker',
-    name: 'راكب دراجة',
-    subtitle: 'بخوذة سوداء',
-    primaryColor: '#2F333A',
-    accentColor: '#E06C5A',
-    defaultScale: 1,
-    defaultSpeed: 10,
-  },
-];
+export const PERSON_VAULT: VaultEntry<PersonModelId>[] = DEFAULT_PEOPLE_LIBRARY.map((p) => ({
+  id: p.id,
+  kind: 'person',
+  modelId: p.modelId as PersonModelId,
+  name: p.name,
+  subtitle: p.subtitle,
+  primaryColor: p.primaryColor,
+  accentColor: p.accentColor,
+  defaultScale: p.defaultScale,
+  defaultSpeed: p.defaultSpeed,
+  soundId: p.soundId,
+}));
 
 export const DESERT_STATION_SCENE_URL = '/scenes/desert-station.jpg';
+export const DESERT_STATION_CLEAN_SCENE_URL = '/scenes/desert-station-clean.jpg';
 
-/** Smart desert station spawn points along the highway (cars) and station apron (people) */
+/**
+ * Calibrated legal spawn points:
+ * - Cars spawn strictly centered inside the lower SE highway lane, upper NW lane, or fuel apron (never on curbs!)
+ * - People spawn strictly on the raised station concrete sidewalk/plaza around the store & islands
+ */
 const CAR_SPAWN_POINTS = [
-  { x: 18, y: 55 },
-  { x: 76, y: 84 },
-  { x: 43, y: 54 },
-  { x: 32, y: 62 },
-  { x: 64, y: 77 },
+  { x: 14, y: Number(getHighwayCurbs(14).laneSeY.toFixed(2)) }, // Lower SE highway lane entry
+  { x: 72, y: Number(getHighwayCurbs(72).laneSeY.toFixed(2)) }, // Exact original static car spot!
+  { x: 84, y: Number(getHighwayCurbs(84).laneNwY.toFixed(2)) }, // Upper NW oncoming highway lane
+  { x: 40, y: 56.2 }, // Gas station refueling bay
+  { x: 30, y: Number(getHighwayCurbs(30).laneSeY.toFixed(2)) }, // Highway approaching station
 ];
 
 const PERSON_SPAWN_POINTS = [
-  { x: 54, y: 49 },
-  { x: 45, y: 52 },
-  { x: 60, y: 55 },
-  { x: 37, y: 53 },
-  { x: 50, y: 57 },
+  { x: 56, y: 50.8 }, // Concrete sidewalk right in front of convenience store door
+  { x: 48, y: 52.2 }, // Station sidewalk beside fuel canopy
+  { x: 63, y: 51.4 }, // East corner of station sidewalk
+  { x: 38, y: 50.0 }, // Near fuel pump island walkway
+  { x: 25, y: 63.5 }, // Lower roadside sidewalk shoulder
 ];
 
 export function getVaultEntry(kind: ActorKind, modelId: CarModelId | PersonModelId): VaultEntry {
   const list: VaultEntry[] = kind === 'car' ? CAR_VAULT : PERSON_VAULT;
   return list.find((item) => item.modelId === modelId) || list[0];
+}
+
+export function createActorFromLibraryAsset(
+  asset: LibraryAsset,
+  startTime: number,
+  spawnPos?: { x: number; y: number },
+  customId?: string,
+  existingCount = 0,
+  enforceRoadPhysics = true,
+): SceneActor {
+  const presets = asset.kind === 'car' ? CAR_SPAWN_POINTS : PERSON_SPAWN_POINTS;
+  const fallback = presets[existingCount % presets.length];
+  let x = clamp(Number((spawnPos?.x ?? fallback.x).toFixed(2)), 4, 96);
+  let y = clamp(Number((spawnPos?.y ?? fallback.y).toFixed(2)), 8, 95);
+
+  if (enforceRoadPhysics) {
+    if (asset.kind === 'car') {
+      const safe = constrainVehicleToRoad(x, y);
+      x = safe.x;
+      y = safe.y;
+    } else {
+      const safe = constrainPersonToWalkway(x, y);
+      x = safe.x;
+      y = safe.y;
+    }
+  }
+
+  const safeStart = Math.max(0, Number(startTime.toFixed(2)));
+  return {
+    id: customId || `actor-${asset.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    assetId: asset.id,
+    kind: asset.kind,
+    modelId: asset.modelId,
+    name: asset.name,
+    primaryColor: asset.primaryColor,
+    accentColor: asset.accentColor,
+    soundId: asset.soundId ?? getDefaultSoundForModel(asset.kind, asset.modelId),
+    customSoundUrl: asset.customSoundUrl,
+    scale: asset.defaultScale,
+    speed: asset.defaultSpeed,
+    appearTime: safeStart,
+    keyframes: [{ time: safeStart, x, y, actionLabel: 'ظهور في المشهد' }],
+  };
 }
 
 export function createActorFromVault(
@@ -180,55 +148,67 @@ export function createActorFromVault(
   existingCount = 0,
 ): SceneActor {
   const entry = getVaultEntry(kind, modelId);
-  const presets = kind === 'car' ? CAR_SPAWN_POINTS : PERSON_SPAWN_POINTS;
-  const fallback = presets[existingCount % presets.length];
-  const x = clamp(Number((spawnPos?.x ?? fallback.x).toFixed(2)), 4, 96);
-  const y = clamp(Number((spawnPos?.y ?? fallback.y).toFixed(2)), 8, 95);
-  const safeStart = Math.max(0, Number(startTime.toFixed(2)));
-
-  return {
-    id: customId || `actor-${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    kind,
-    modelId: entry.modelId,
-    name: entry.name,
-    primaryColor: entry.primaryColor,
-    accentColor: entry.accentColor,
-    scale: entry.defaultScale,
-    speed: entry.defaultSpeed,
-    appearTime: safeStart,
-    keyframes: [{ time: safeStart, x, y, actionLabel: 'ظهور في المشهد' }],
-  };
+  return createActorFromLibraryAsset(
+    {
+      id: entry.id,
+      kind: entry.kind,
+      modelId: entry.modelId,
+      name: entry.name,
+      subtitle: entry.subtitle,
+      primaryColor: entry.primaryColor,
+      accentColor: entry.accentColor,
+      defaultScale: entry.defaultScale,
+      defaultSpeed: entry.defaultSpeed,
+      soundId: entry.soundId,
+      builtIn: true,
+    },
+    startTime,
+    spawnPos,
+    customId,
+    existingCount,
+    false,
+  );
 }
 
 export interface EvaluatedActorPose {
   visible: boolean;
   x: number;
   y: number;
-  /** Facing angle in degrees (0 = right, +28 ≈ down-right along desert highway) */
+  /** Visual screen-space heading angle in degrees (+32.4° = down-right along desert highway on 3:4) */
   angleDeg: number;
   isMoving: boolean;
+  /** True while gently braking into a stop or yielding behind another vehicle */
+  isBraking: boolean;
   walkPhase: number;
-  /** Cumulative distance moved in canvas-% (used to spin 3D wheels smoothly) */
+  /** Cumulative visual distance moved (used to spin wheels proportionally to real circumference) */
   travelDist: number;
-  /** Normalized velocity estimate (0..1) for speed lines, HUD telemetry & dust trails */
+  /** Normalized velocity estimate (0..1) for engine RPM audio, brake lights & subtle dust */
   speedNorm: number;
   currentSegmentIndex: number;
 }
 
-/** Evaluates an actor's smooth position, orientation, walk phase, and GSAP easing at `time` */
+/**
+ * Evaluates an actor's smooth position, aspect-calibrated street heading, gentle corner steering,
+ * braking indicator, walk stride, and GSAP easing at `time`.
+ */
 export function evaluateActorAtTime(
   actor: SceneActor,
   time: number,
   motionEase?: StudioEaseId,
+  aspectRatio: AspectRatioId = '3:4',
 ): EvaluatedActorPose {
   const kfs = actor.keyframes;
+  // Default natural isometric desert highway heading (+32.4° matches the original background car!)
+  const defaultAngle = actor.kind === 'car' ? computeScreenHeadingDeg(10, 4.76, aspectRatio) : 20;
+
   if (!kfs || kfs.length === 0 || time < actor.appearTime - 0.001) {
     return {
       visible: false,
       x: 50,
       y: 50,
-      angleDeg: 28,
+      angleDeg: defaultAngle,
       isMoving: false,
+      isBraking: false,
       walkPhase: 0,
       travelDist: 0,
       speedNorm: 0,
@@ -236,15 +216,15 @@ export function evaluateActorAtTime(
     };
   }
 
-  // Default natural isometric road angle (+28°) when stationary with a single point
-  const defaultAngle = actor.kind === 'car' ? 28 : 20;
-
   if (kfs.length === 1 || time <= kfs[0].time) {
     let angle = defaultAngle;
-    if (kfs.length > 1) {
-      const dx = kfs[1].x - kfs[0].x;
-      const dy = kfs[1].y - kfs[0].y;
-      if (Math.hypot(dx, dy) > 0.25) angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+    for (let j = 1; j < kfs.length; j++) {
+      const dx = kfs[j].x - kfs[0].x;
+      const dy = kfs[j].y - kfs[0].y;
+      if (Math.hypot(dx, dy) > 0.35) {
+        angle = computeScreenHeadingDeg(dx, dy, aspectRatio);
+        break;
+      }
     }
     return {
       visible: true,
@@ -252,6 +232,7 @@ export function evaluateActorAtTime(
       y: kfs[0].y,
       angleDeg: angle,
       isMoving: false,
+      isBraking: false,
       walkPhase: 0,
       travelDist: 0,
       speedNorm: 0,
@@ -259,7 +240,18 @@ export function evaluateActorAtTime(
     };
   }
 
-  let lastKnownAngle = defaultAngle;
+  // Precompute segment headings so steering turns smoothly between consecutive road segments
+  const segAngles: number[] = [];
+  let runningAngle = defaultAngle;
+  for (let i = 0; i < kfs.length - 1; i++) {
+    const dx = kfs[i + 1].x - kfs[i].x;
+    const dy = kfs[i + 1].y - kfs[i].y;
+    if (Math.hypot(dx, dy) > 0.3) {
+      runningAngle = computeScreenHeadingDeg(dx, dy, aspectRatio);
+    }
+    segAngles.push(runningAngle);
+  }
+
   let cumulativeDist = 0;
 
   for (let i = 0; i < kfs.length - 1; i++) {
@@ -268,40 +260,88 @@ export function evaluateActorAtTime(
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const segDist = Math.hypot(dx, dy);
-    if (segDist > 0.25) {
-      lastKnownAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
-    }
+    const visDist = computeVisualDistance(a.x, a.y, b.x, b.y, aspectRatio);
+    const segAngle = segAngles[i];
 
     if (time <= b.time) {
       const segDur = Math.max(0.001, b.time - a.time);
       const rawT = clamp((time - a.time) / segDur, 0, 1);
-      // Use GSAP easing (or default cubic) for discrete tap-to-go moves; keep dense live-drawn points linear
-      const eased =
-        segDur >= 0.45
-          ? motionEase
-            ? evaluateGsapEase(motionEase, rawT)
-            : easeInOutCubic(rawT)
-          : rawT;
+
+      // Determine whether this segment starts/ends at a stop (for natural acceleration & braking)
+      const prevMoves = i > 0 && Math.hypot(kfs[i].x - kfs[i - 1].x, kfs[i].y - kfs[i - 1].y) > 0.4;
+      const nextMoves =
+        i + 2 < kfs.length &&
+        Math.hypot(kfs[i + 2].x - kfs[i + 1].x, kfs[i + 2].y - kfs[i + 1].y) > 0.4;
+
+      // Dense live-drawn segments (<0.45s) stay linear; discrete moves use smooth physical easing
+      let eased = rawT;
+      if (segDur >= 0.45) {
+        if (motionEase && motionEase !== 'power2.inOut') {
+          eased = evaluateGsapEase(motionEase, rawT);
+        } else if (!prevMoves && !nextMoves) {
+          // Stop-to-stop: smooth acceleration + steady cruise + gentle braking
+          eased = easeInOutCubic(rawT);
+        } else if (!prevMoves && nextMoves) {
+          // Starting from rest into continuous motion: ease-in smoothly
+          eased = rawT < 0.35 ? (rawT * rawT) / 0.35 * 0.5 + rawT * 0.5 : rawT;
+        } else if (prevMoves && !nextMoves) {
+          // Cruising into a stop: smooth brake deceleration
+          const rem = 1 - rawT;
+          eased = 1 - (rem < 0.4 ? (rem * rem) / 0.4 * 0.55 + rem * 0.45 : rem);
+        } else {
+          // Mid-route highway cruise: keep natural steady momentum!
+          eased = rawT;
+        }
+      }
+
       const x = a.x + dx * eased;
       const y = a.y + dy * eased;
-      const movedDist = cumulativeDist + segDist * clamp(eased, 0, 1.15);
-      const isMoving = segDist > 0.3 && rawT > 0.001 && rawT < 0.999;
-      const speedNorm = isMoving ? clamp((segDist / segDur) / 28, 0.1, 1) : 0;
+      const movedDist = cumulativeDist + visDist * clamp(eased, 0, 1.15);
+      const isMoving = segDist > 0.3 && rawT > 0.002 && rawT < 0.998;
+
+      // Smooth steering blend entering/exiting turns so vehicles NEVER snap abruptly
+      let smoothAngle = segAngle;
+      if (i > 0 && rawT < 0.22 && prevMoves) {
+        smoothAngle = lerpAngleDeg(segAngles[i - 1], segAngle, 0.5 + (rawT / 0.22) * 0.5);
+      } else if (i + 1 < segAngles.length && rawT > 0.78 && nextMoves) {
+        smoothAngle = lerpAngleDeg(segAngle, segAngles[i + 1], ((rawT - 0.78) / 0.22) * 0.5);
+      }
+
+      // Compute instantaneous speed factor (0..1) using finite difference of easing curve
+      const eps = 0.02;
+      const t2 = clamp(rawT + eps, 0, 1);
+      const e2 =
+        segDur >= 0.45 && (!motionEase || motionEase === 'power2.inOut')
+          ? !prevMoves && !nextMoves
+            ? easeInOutCubic(t2)
+            : t2
+          : motionEase
+            ? evaluateGsapEase(motionEase, t2)
+            : t2;
+      const slopeFactor = Math.max(0.15, Math.abs(e2 - eased) / Math.max(0.001, t2 - rawT));
+      const instantPctPerSec = (visDist / segDur) * slopeFactor;
+      const refMax = actor.kind === 'car' ? 14 : 4.2;
+      const speedNorm = isMoving ? clamp(instantPctPerSec / refMax, 0.08, 1) : 0;
+
+      // Brake lights illuminate naturally during final deceleration before a stop
+      const isBraking =
+        actor.kind === 'car' && isMoving && !nextMoves && segDur >= 0.6 && rawT >= 0.74;
 
       return {
         visible: true,
         x,
         y,
-        angleDeg: lastKnownAngle,
+        angleDeg: smoothAngle,
         isMoving,
-        walkPhase: movedDist * 0.55,
+        isBraking,
+        walkPhase: movedDist * 0.85,
         travelDist: movedDist,
         speedNorm,
         currentSegmentIndex: i,
       };
     }
 
-    cumulativeDist += segDist;
+    cumulativeDist += visDist;
   }
 
   const last = kfs[kfs.length - 1];
@@ -309,8 +349,9 @@ export function evaluateActorAtTime(
     visible: true,
     x: last.x,
     y: last.y,
-    angleDeg: lastKnownAngle,
+    angleDeg: runningAngle,
     isMoving: false,
+    isBraking: false,
     walkPhase: 0,
     travelDist: cumulativeDist,
     speedNorm: 0,
@@ -324,11 +365,23 @@ export function recordActorKeyframe(
   time: number,
   x: number,
   y: number,
-  options?: { truncateFuture?: boolean; actionLabel?: string },
+  options?: { truncateFuture?: boolean; actionLabel?: string; enforceRoadPhysics?: boolean },
 ): SceneActor {
   const safeT = Math.max(0, Number(time.toFixed(2)));
-  const safeX = clamp(Number(x.toFixed(2)), 4, 96);
-  const safeY = clamp(Number(y.toFixed(2)), 8, 95);
+  let safeX = clamp(Number(x.toFixed(2)), 4, 96);
+  let safeY = clamp(Number(y.toFixed(2)), 8, 95);
+
+  if (options?.enforceRoadPhysics) {
+    if (actor.kind === 'car') {
+      const constrained = constrainVehicleToRoad(safeX, safeY);
+      safeX = constrained.x;
+      safeY = constrained.y;
+    } else {
+      const constrained = constrainPersonToWalkway(safeX, safeY);
+      safeX = constrained.x;
+      safeY = constrained.y;
+    }
+  }
 
   let next = [...actor.keyframes];
   if (options?.truncateFuture) {
@@ -363,16 +416,14 @@ export function recordActorKeyframe(
 
 /** Suggests a natural Arabic zone label for the desert gas station scene */
 export function describeDesertStationSpot(x: number, y: number): string {
-  if (x >= 32 && x <= 54 && y >= 43 && y <= 57) return 'مضخات الوقود';
-  if (x >= 47 && x <= 68 && y >= 39 && y <= 52) return 'متجر المحطة';
-  if (x >= 16 && x <= 30 && y >= 32 && y <= 53) return 'لوحة المحطة';
-  if (y >= 46 + x * 0.42 - 9 && y <= 46 + x * 0.42 + 12) return 'الطريق السريع';
-  return 'ساحة الصحراء';
+  return describeRoadZone(x, y, 'car');
 }
 
 /**
- * Records a smooth timed tap-to-move action from `fromTime` to `(targetX, targetY)`.
- * Returns the updated actor and the arrival timestamp so the user can chain taps seamlessly.
+ * Records a smooth, road-aware, natural-speed tap-to-move route from `fromTime` to `(targetX, targetY)`.
+ * - Enforces curb/sidewalk boundaries so vehicles NEVER climb onto sidewalks (`الرصيف`).
+ * - Automatically inserts curved station-entry waypoints when turning between highway & gas pumps.
+ * - Computes authentic physical duration from real distance / vehicle natural speed (no icon zooming!).
  */
 export function addActorTapWaypoint(
   actor: SceneActor,
@@ -380,29 +431,72 @@ export function addActorTapWaypoint(
   targetX: number,
   targetY: number,
   maxDuration: number,
-): { actor: SceneActor; arrivalTime: number; spotLabel: string } {
+  enforceRoadPhysics = true,
+): { actor: SceneActor; arrivalTime: number; spotLabel: string; clampedToRoad: boolean } {
   const safeFrom = clamp(Number(fromTime.toFixed(2)), 0, Math.max(0.5, maxDuration - 0.3));
   const startPose = evaluateActorAtTime(actor, safeFrom);
-  const safeTargetX = clamp(Number(targetX.toFixed(2)), 4, 96);
-  const safeTargetY = clamp(Number(targetY.toFixed(2)), 8, 95);
 
-  const dist = Math.hypot(safeTargetX - startPose.x, safeTargetY - startPose.y);
-  const rawTravelSec = dist / Math.max(4, actor.speed);
-  const remaining = Math.max(0.4, maxDuration - safeFrom);
-  const travelSec = clamp(Number(rawTravelSec.toFixed(2)), Math.min(0.65, remaining), Math.min(4.5, remaining));
+  let routePoints: Array<{ x: number; y: number }>;
+  let clampedToRoad = false;
+  let spotLabel: string;
+
+  if (enforceRoadPhysics) {
+    const route = buildNaturalRoadRoute(
+      { x: startPose.x, y: startPose.y },
+      { x: targetX, y: targetY },
+      actor.kind,
+    );
+    routePoints = route.points;
+    clampedToRoad = route.clamped;
+    spotLabel = route.zoneLabel;
+  } else {
+    const sx = clamp(Number(targetX.toFixed(2)), 4, 96);
+    const sy = clamp(Number(targetY.toFixed(2)), 8, 95);
+    routePoints = [{ x: sx, y: sy }];
+    spotLabel = describeRoadZone(sx, sy, actor.kind);
+  }
+
+  // Compute total visual route length across all segments
+  const segDists: number[] = [];
+  let prevPt = { x: startPose.x, y: startPose.y };
+  let totalDist = 0;
+  for (const pt of routePoints) {
+    const d = computeVisualDistance(prevPt.x, prevPt.y, pt.x, pt.y, '3:4');
+    segDists.push(d);
+    totalDist += d;
+    prevPt = pt;
+  }
+
+  const naturalSpeed = Math.max(1.8, actor.speed);
+  // Add gentle acceleration/braking margin (+0.45s) so short moves never jerk abruptly
+  const rawTravelSec = totalDist / naturalSpeed + (totalDist > 2 ? 0.45 : 0.25);
+  const remaining = Math.max(0.45, maxDuration - safeFrom);
+  // Allow natural long road journeys up to 11.5s (capped only by remaining timeline length)
+  const travelSec = clamp(
+    Number(rawTravelSec.toFixed(2)),
+    Math.min(0.85, remaining),
+    Math.min(11.5, remaining),
+  );
   const arrivalTime = Number(Math.min(maxDuration, safeFrom + travelSec).toFixed(2));
-  const spotLabel = describeDesertStationSpot(safeTargetX, safeTargetY);
 
-  // Anchor actor's current spot at `fromTime`, clearing conflicting future points after `fromTime`
+  // Anchor actor at `safeFrom`, truncating conflicting future points
   let updated = recordActorKeyframe(actor, safeFrom, startPose.x, startPose.y, {
     truncateFuture: true,
   });
 
-  updated = recordActorKeyframe(updated, arrivalTime, safeTargetX, safeTargetY, {
-    actionLabel: `تحرك إلى ${spotLabel}`,
-  });
+  // Distribute timestamps proportionally by segment distance for uniform natural cruising speed
+  let accumDist = 0;
+  for (let i = 0; i < routePoints.length; i++) {
+    accumDist += segDists[i];
+    const isLast = i === routePoints.length - 1;
+    const frac = totalDist > 0.01 ? accumDist / totalDist : 1;
+    const tPt = isLast ? arrivalTime : Number((safeFrom + travelSec * frac).toFixed(2));
+    updated = recordActorKeyframe(updated, tPt, routePoints[i].x, routePoints[i].y, {
+      actionLabel: isLast ? `تحرك إلى ${spotLabel}` : 'انعطاف على المسار',
+    });
+  }
 
-  return { actor: updated, arrivalTime, spotLabel };
+  return { actor: updated, arrivalTime, spotLabel, clampedToRoad };
 }
 
 /** Resets an actor's recorded path to a single stationary keyframe at `keepAtTime` */
@@ -412,7 +506,14 @@ export function clearActorPath(actor: SceneActor, keepAtTime: number): SceneActo
   return {
     ...actor,
     appearTime: safeT,
-    keyframes: [{ time: safeT, x: Number(pose.x.toFixed(2)), y: Number(pose.y.toFixed(2)), actionLabel: 'موضع ثابت' }],
+    keyframes: [
+      {
+        time: safeT,
+        x: Number(pose.x.toFixed(2)),
+        y: Number(pose.y.toFixed(2)),
+        actionLabel: 'موضع ثابت',
+      },
+    ],
   };
 }
 
@@ -431,7 +532,6 @@ export interface RecordedActionEntry {
 export function buildActionTimelineLog(actors: SceneActor[]): RecordedActionEntry[] {
   const entries: RecordedActionEntry[] = [];
   for (const actor of actors) {
-    // Collapse ultra-dense live-drag trails into readable segments (~0.5s chunks)
     const kfs = actor.keyframes;
     if (kfs.length < 2) continue;
 
@@ -455,7 +555,7 @@ export function buildActionTimelineLog(actors: SceneActor[]): RecordedActionEntr
             toTime: endKf.time,
             label:
               endKf.actionLabel ||
-              `تحرك إلى ${describeDesertStationSpot(endKf.x, endKf.y)}`,
+              `تحرك إلى ${describeRoadZone(endKf.x, endKf.y, actor.kind)}`,
           });
         }
         segStartIdx = i;

@@ -20,10 +20,10 @@ import {
 } from '../projectStorage';
 
 describe('Interactive Scene Studio — Vault & Motion Engine', () => {
-  it('exposes complete Cars Vault (6 models) and People Vault (6 characters)', () => {
-    expect(CAR_VAULT).toHaveLength(6);
+  it('exposes complete Cars Vault (8 desert models) and People Vault (6 characters)', () => {
+    expect(CAR_VAULT).toHaveLength(8);
     expect(PERSON_VAULT).toHaveLength(6);
-    expect(new Set(CAR_VAULT.map((c) => c.modelId)).size).toBe(6);
+    expect(new Set(CAR_VAULT.map((c) => c.modelId)).size).toBe(8);
     expect(new Set(PERSON_VAULT.map((p) => p.modelId)).size).toBe(6);
   });
 
@@ -79,13 +79,14 @@ describe('Interactive Scene Studio — Vault & Motion Engine', () => {
 
   it('creates timed tap-to-go waypoints proportional to distance and chains multiple taps', () => {
     const car = createActorFromVault('car', 'pickup', 0, { x: 20, y: 60 }, 'c-tap');
-    const step1 = addActorTapWaypoint(car, 0, 50, 60, 12);
+    // Test raw free-mode tap chaining (enforceRoadPhysics = false)
+    const step1 = addActorTapWaypoint(car, 0, 50, 60, 12, false);
     expect(step1.arrivalTime).toBeGreaterThan(0.5);
     expect(step1.arrivalTime).toBeLessThanOrEqual(12);
     expect(step1.actor.keyframes).toHaveLength(2);
     expect(step1.actor.keyframes[1].x).toBe(50);
 
-    const step2 = addActorTapWaypoint(step1.actor, step1.arrivalTime, 80, 80, 12);
+    const step2 = addActorTapWaypoint(step1.actor, step1.arrivalTime, 80, 80, 12, false);
     expect(step2.actor.keyframes).toHaveLength(3);
     expect(step2.arrivalTime).toBeGreaterThan(step1.arrivalTime);
   });

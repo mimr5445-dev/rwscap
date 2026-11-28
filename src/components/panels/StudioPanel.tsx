@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
+  ActorKind,
+  ActorSoundId,
   CarModelId,
   DEFAULT_STUDIO_CONFIG,
   ExportSettings,
+  LibraryAsset,
   PersonModelId,
   ProjectState,
   SceneActor,
@@ -11,15 +14,20 @@ import {
 } from '../../types/editor';
 import { getVaultActorPreviewUrl } from '../../utils/actorRenderer';
 import {
+  ACTOR_SOUND_PROFILES,
+  AssetLibraryState,
+  CreateAssetInput,
+  DESERT_EDITORIAL_SWATCHES,
+  getDefaultSoundForModel,
+  getSoundProfile,
+} from '../../utils/assetLibrary';
+import { audioEngine } from '../../utils/audioSynth';
+import {
   PRODUCTION_TEMPLATES,
   ProductionTemplateId,
   runVideoDirectorAudit,
 } from '../../utils/productionManifest';
-import {
-  buildActionTimelineLog,
-  CAR_VAULT,
-  PERSON_VAULT,
-} from '../../utils/sceneActors';
+import { buildActionTimelineLog } from '../../utils/sceneActors';
 import {
   AUTO_DIRECTOR_SCENARIOS,
   AutoDirectorScenarioId,
@@ -35,14 +43,19 @@ interface StudioPanelProps {
   project: ProjectState;
   exportSettings: ExportSettings;
   actors: SceneActor[];
+  assetLibrary: AssetLibraryState;
   studioConfig: StudioConfig;
   selectedActorId: string | null;
   currentTime: number;
   totalDuration: number;
   isRecordingMotion: boolean;
   onSelectActor: (id: string | null) => void;
-  onSpawnCar: (modelId: CarModelId) => void;
-  onSpawnPerson: (modelId: PersonModelId) => void;
+  onSpawnLibraryAsset: (asset: LibraryAsset) => void;
+  onCreateLibraryAsset: (input: CreateAssetInput) => void;
+  onDeleteLibraryAsset: (assetId: string) => void;
+  onResetAssetLibrary: () => void;
+  onExportAssetLibraryFile: () => void;
+  onImportAssetLibraryFile: (file: File) => void;
   onUpdateActor: (id: string, patch: Partial<SceneActor>) => void;
   onUpdateStudioConfig: (patch: Partial<StudioConfig>) => void;
   onApplyAutoDirector: (scenarioId: AutoDirectorScenarioId) => void;
@@ -59,18 +72,43 @@ interface StudioPanelProps {
 
 type StudioTab = 'director' | 'cars' | 'people' | 'production' | 'scene';
 
+const CAR_SHAPES: Array<{ id: CarModelId; label: string }> = [
+  { id: 'sedan', label: 'سيدان أصلية' },
+  { id: 'pickup', label: 'بيك-أب' },
+  { id: 'suv', label: 'جيب SUV' },
+  { id: 'truck', label: 'شاحنة نقل' },
+  { id: 'van', label: 'فان رحلات' },
+  { id: 'sport', label: 'كوبيه رياضية' },
+  { id: 'police', label: 'دورية طريق' },
+  { id: 'moto', label: 'دراجة صحراوية' },
+];
+
+const PERSON_SHAPES: Array<{ id: PersonModelId; label: string }> = [
+  { id: 'traveler', label: 'مسافر بحقيبة' },
+  { id: 'attendant', label: 'عامل محطة' },
+  { id: 'driver', label: 'سائق' },
+  { id: 'explorer', label: 'مستكشف' },
+  { id: 'photographer', label: 'مصوّر' },
+  { id: 'biker', label: 'راكب دراجة' },
+];
+
 export const StudioPanel: React.FC<StudioPanelProps> = ({
   project,
   exportSettings,
   actors,
+  assetLibrary,
   studioConfig,
   selectedActorId,
   currentTime,
   totalDuration,
   isRecordingMotion,
   onSelectActor,
-  onSpawnCar,
-  onSpawnPerson,
+  onSpawnLibraryAsset,
+  onCreateLibraryAsset,
+  onDeleteLibraryAsset,
+  onResetAssetLibrary,
+  onExportAssetLibraryFile,
+  onImportAssetLibraryFile,
   onUpdateActor,
   onUpdateStudioConfig,
   onApplyAutoDirector,
@@ -84,10 +122,26 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   onExtendDuration,
   onClose,
 }) => {
-  const [tab, setTab] = useState<StudioTab>('director');
+  const [tab, setTab] = useState<StudioTab>('cars');
   const [templateTitle, setTemplateTitle] = useState('');
+  const [playingSoundKey, setPlayingSoundKey] = useState<string | null>(null);
+  const [creatorOpen, setCreatorOpen] = useState<ActorKind | null>(null);
+
+  // Asset creator form state
+  const [newName, setNewName] = useState('');
+  const [newSubtitle, setNewSubtitle] = useState('');
+  const [newCarModel, setNewCarModel] = useState<CarModelId>('sedan');
+  const [newPersonModel, setNewPersonModel] = useState<PersonModelId>('traveler');
+  const [newPrimary, setNewPrimary] = useState('#CBBBA2');
+  const [newAccent, setNewAccent] = useState('#5E564E');
+  const [newSpeed, setNewSpeed] = useState<number>(8.5);
+  const [newScale, setNewScale] = useState<number>(1.0);
+  const [newSoundId, setNewSoundId] = useState<ActorSoundId>('engine_sedan');
+
   const backdropInputRef = useRef<HTMLInputElement>(null);
+  const libraryImportRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const soundTimerRef = useRef<number | null>(null);
 
   const cfg = studioConfig ?? DEFAULT_STUDIO_CONFIG;
   const selectedActor = actors.find((a) => a.id === selectedActorId) || null;
@@ -96,6 +150,78 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
     () => runVideoDirectorAudit(project, exportSettings),
     [project, exportSettings],
   );
+
+  useEffect(() => {
+    return () => {
+      audioEngine.stopSoundPreview();
+      if (soundTimerRef.current) window.clearTimeout(soundTimerRef.current);
+    };
+  }, []);
+
+  const handleToggleSoundPreview = (
+    key: string,
+    soundId: ActorSoundId,
+    customSoundUrl?: string,
+  ) => {
+    if (playingSoundKey === key) {
+      audioEngine.stopSoundPreview();
+      setPlayingSoundKey(null);
+      return;
+    }
+    if (soundTimerRef.current) window.clearTimeout(soundTimerRef.current);
+    const started = audioEngine.previewActorSound(soundId, customSoundUrl);
+    if (started) {
+      setPlayingSoundKey(key);
+      soundTimerRef.current = window.setTimeout(() => {
+        setPlayingSoundKey((cur) => (cur === key ? null : cur));
+      }, 1850);
+    }
+  };
+
+  const openCreatorFor = (kind: ActorKind) => {
+    if (creatorOpen === kind) {
+      setCreatorOpen(null);
+      return;
+    }
+    setCreatorOpen(kind);
+    setNewName('');
+    setNewSubtitle('');
+    if (kind === 'car') {
+      setNewCarModel('sedan');
+      setNewPrimary('#CBBBA2');
+      setNewAccent('#6E655A');
+      setNewSpeed(8.5);
+      setNewScale(1.0);
+      setNewSoundId('engine_sedan');
+    } else {
+      setNewPersonModel('traveler');
+      setNewPrimary('#4C828C');
+      setNewAccent('#D9C9AE');
+      setNewSpeed(2.8);
+      setNewScale(0.95);
+      setNewSoundId('person_footsteps');
+    }
+  };
+
+  const handleSaveNewAsset = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!creatorOpen || !newName.trim()) return;
+    const modelId = creatorOpen === 'car' ? newCarModel : newPersonModel;
+    onCreateLibraryAsset({
+      kind: creatorOpen,
+      name: newName.trim(),
+      subtitle: newSubtitle.trim() || undefined,
+      modelId,
+      primaryColor: newPrimary,
+      accentColor: newAccent,
+      defaultSpeed: newSpeed,
+      defaultScale: newScale,
+      soundId: newSoundId,
+    });
+    setCreatorOpen(null);
+    setNewName('');
+    setNewSubtitle('');
+  };
 
   // Smooth GSAP GPU-only stagger reveal on tab switch (honoring prefers-reduced-motion)
   useEffect(() => {
@@ -107,15 +233,375 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
     const tween = gsap.fromTo(
       items,
       { opacity: 0, y: 8 },
-      { opacity: 1, y: 0, duration: 0.24, stagger: 0.025, ease: 'power2.out', clearProps: 'transform,opacity' },
+      { opacity: 1, y: 0, duration: 0.22, stagger: 0.02, ease: 'power2.out', clearProps: 'transform,opacity' },
     );
     return () => {
       tween.kill();
     };
   }, [tab]);
 
+  const renderAssetLibraryTab = (kind: ActorKind) => {
+    const items = kind === 'car' ? assetLibrary.vehicles : assetLibrary.people;
+    const isCreating = creatorOpen === kind;
+    const relevantSounds = ACTOR_SOUND_PROFILES.filter(
+      (s) => s.category === (kind === 'car' ? 'vehicle' : 'person') || s.id === 'silent',
+    );
+    const livePreviewThumb = isCreating
+      ? getVaultActorPreviewUrl(
+          kind,
+          kind === 'car' ? newCarModel : newPersonModel,
+          newPrimary,
+          newAccent,
+        )
+      : '';
+
+    return (
+      <div className="space-y-2.5">
+        {/* Top Library Actions Bar: Create New Asset + Export/Import JSON + Reset */}
+        <div
+          data-gsap-card
+          className="flex flex-wrap items-center justify-between gap-1.5 p-2 rounded-xl bg-[#202328] border border-white/5"
+        >
+          <button
+            type="button"
+            onClick={() => openCreatorFor(kind)}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+              isCreating
+                ? 'bg-[#363B42] text-white'
+                : 'bg-[#00CAE0] text-[#09181C] hover:bg-[#19D4E8]'
+            }`}
+          >
+            {isCreating ? '✕ إغلاق النموذج' : kind === 'car' ? '+ إنشاء آلية جديدة' : '+ إنشاء شخص جديد'}
+          </button>
+
+          <div className="flex items-center gap-1">
+            <a
+              href="/manifest/vehicles-people-library.json"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2 py-1 rounded-lg bg-[#2A2E34] text-[#9FDCE3] hover:text-white text-[10px]"
+              title="فتح ملف الآليات والأشخاص والأصوات الأصلي"
+            >
+              ملف الأصول ↗
+            </a>
+            <button
+              type="button"
+              onClick={onExportAssetLibraryFile}
+              className="px-2 py-1 rounded-lg bg-[#2A2E34] hover:bg-[#343940] text-[#D8D8D8] text-[10px] cursor-pointer"
+            >
+              حفظ JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => libraryImportRef.current?.click()}
+              className="px-2 py-1 rounded-lg bg-[#2A2E34] hover:bg-[#343940] text-[#D8D8D8] text-[10px] cursor-pointer"
+            >
+              استيراد
+            </button>
+            <button
+              type="button"
+              onClick={onResetAssetLibrary}
+              className="px-2 py-1 rounded-lg bg-[#2A2E34] hover:bg-[#3A3032] text-[#E6B8B8] text-[10px] cursor-pointer"
+              title="استعادة الأصول الافتراضية"
+            >
+              استعادة
+            </button>
+          </div>
+        </div>
+
+        {/* Inline Asset Creator Form (Create custom vehicles or people with paired sound!) */}
+        {isCreating && (
+          <form
+            onSubmit={handleSaveNewAsset}
+            className="p-3 rounded-xl bg-[#1A2126] border border-[#00CAE0]/50 space-y-2.5"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-[82px] h-[56px] rounded-lg bg-[#14171A] border border-white/10 flex items-center justify-center shrink-0 overflow-hidden">
+                {livePreviewThumb && (
+                  <img
+                    src={livePreviewThumb}
+                    alt="معاينة الأصل"
+                    className="w-full h-full object-contain"
+                  />
+                )}
+              </div>
+              <div className="flex-1 space-y-1.5 min-w-0">
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder={kind === 'car' ? 'اسم الآلية (مثال: صهريج وقود)...' : 'اسم الشخص (مثال: مهندس صيانة)...'}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#121518] border border-white/10 text-[11.5px] text-white placeholder-[#777] focus:outline-none focus:border-[#00CAE0]"
+                />
+                <input
+                  type="text"
+                  value={newSubtitle}
+                  onChange={(e) => setNewSubtitle(e.target.value)}
+                  placeholder="وصف قصير (اختياري)..."
+                  className="w-full px-2.5 py-1 rounded-lg bg-[#121518] border border-white/10 text-[10.5px] text-[#DCDCDC] placeholder-[#666] focus:outline-none focus:border-[#00CAE0]"
+                />
+              </div>
+            </div>
+
+            {/* Structural Archetype Shape Selector */}
+            <div className="space-y-1">
+              <div className="text-[10.5px] text-[#9EB6BC]">
+                {kind === 'car' ? 'شكل الهيكل (مطابق لمنظور الشارع):' : 'هيئة الشخصية:'}
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {(kind === 'car' ? CAR_SHAPES : PERSON_SHAPES).map((sh) => {
+                  const active = (kind === 'car' ? newCarModel : newPersonModel) === sh.id;
+                  return (
+                    <button
+                      key={sh.id}
+                      type="button"
+                      onClick={() => {
+                        if (kind === 'car') {
+                          const cid = sh.id as CarModelId;
+                          setNewCarModel(cid);
+                          setNewSoundId(getDefaultSoundForModel('car', cid));
+                        } else {
+                          const pid = sh.id as PersonModelId;
+                          setNewPersonModel(pid);
+                          setNewSoundId(getDefaultSoundForModel('person', pid));
+                        }
+                      }}
+                      className={`py-1 px-1 rounded-lg text-[10px] border transition cursor-pointer truncate ${
+                        active
+                          ? 'bg-[#00CAE0] border-[#00CAE0] text-[#09181C] font-semibold'
+                          : 'bg-[#22272C] border-white/5 text-[#D2D2D2]'
+                      }`}
+                    >
+                      {sh.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Colors matching Desert Station editorial palette + custom pickers */}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <label className="flex items-center gap-1 text-[10.5px] text-[#B8CCD0]">
+                  <span>أساسي</span>
+                  <input
+                    type="color"
+                    value={newPrimary}
+                    onChange={(e) => setNewPrimary(e.target.value)}
+                    className="w-6 h-6 rounded border border-white/20 bg-transparent cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center gap-1 text-[10.5px] text-[#B8CCD0]">
+                  <span>ثانوي</span>
+                  <input
+                    type="color"
+                    value={newAccent}
+                    onChange={(e) => setNewAccent(e.target.value)}
+                    className="w-6 h-6 rounded border border-white/20 bg-transparent cursor-pointer"
+                  />
+                </label>
+              </div>
+              <div className="flex items-center gap-1">
+                {DESERT_EDITORIAL_SWATCHES.slice(0, 7).map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => setNewPrimary(hex)}
+                    className={`w-4 h-4 rounded-full border cursor-pointer ${
+                      newPrimary.toUpperCase() === hex ? 'border-[#00CAE0] scale-110' : 'border-white/25'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                    aria-label={`لون ${hex}`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Paired Sound Selector + Instant Preview Button */}
+            <div className="flex items-center gap-1.5">
+              <select
+                value={newSoundId}
+                onChange={(e) => setNewSoundId(e.target.value as ActorSoundId)}
+                className="flex-1 px-2 py-1.5 rounded-lg bg-[#121518] border border-white/10 text-[11px] text-white focus:outline-none focus:border-[#00CAE0]"
+                aria-label="اختيار صوت الأصل"
+              >
+                {relevantSounds.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    🔊 {s.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => handleToggleSoundPreview('creator-preview', newSoundId)}
+                className={`px-2.5 py-1.5 rounded-lg text-[10.5px] font-semibold shrink-0 cursor-pointer ${
+                  playingSoundKey === 'creator-preview'
+                    ? 'bg-[#E53945] text-white'
+                    : 'bg-[#2A353B] text-[#7DF3FF] hover:bg-[#33434A]'
+                }`}
+              >
+                {playingSoundKey === 'creator-preview' ? '■ إيقاف' : '🔊 تجربة'}
+              </button>
+            </div>
+
+            {/* Natural Speed & Scale Sliders */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-0.5 text-[10px] text-[#B8CCD0]">
+                <span>السرعة الطبيعية: {newSpeed.toFixed(1)}</span>
+                <input
+                  type="range"
+                  min={kind === 'car' ? 5 : 1.8}
+                  max={kind === 'car' ? 15 : 5}
+                  step={0.2}
+                  value={newSpeed}
+                  onChange={(e) => setNewSpeed(Number(e.target.value))}
+                  className="cap-slider"
+                  dir="ltr"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5 text-[10px] text-[#B8CCD0]">
+                <span>الحجم: {Math.round(newScale * 100)}%</span>
+                <input
+                  type="range"
+                  min={80}
+                  max={135}
+                  step={5}
+                  value={Math.round(newScale * 100)}
+                  onChange={(e) => setNewScale(Number(e.target.value) / 100)}
+                  className="cap-slider"
+                  dir="ltr"
+                />
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-1.5 rounded-lg bg-[#00CAE0] hover:bg-[#19D4E8] text-[#09181C] text-[11.5px] font-bold cursor-pointer"
+            >
+              حفظ الأصل في المكتبة وإضافته للقائمة
+            </button>
+          </form>
+        )}
+
+        {/* Asset Cards List — EACH Vehicle/Person has its Paired Sound Preview Button right beside it + Delete! */}
+        {items.length === 0 ? (
+          <div className="text-center py-5 px-3 rounded-xl bg-[#22252A] border border-white/5 space-y-2">
+            <p className="text-[11.5px] text-[#9A9A9A]">
+              لا توجد عناصر في هذه القائمة حالياً.
+            </p>
+            <button
+              type="button"
+              onClick={onResetAssetLibrary}
+              className="px-3 py-1 rounded-lg bg-[#00CAE0]/20 text-[#7DF3FF] text-[11px] font-semibold cursor-pointer"
+            >
+              استعادة الأصول الافتراضية
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {items.map((asset) => {
+              const thumb = getVaultActorPreviewUrl(
+                asset.kind,
+                asset.modelId,
+                asset.primaryColor,
+                asset.accentColor,
+              );
+              const soundProf = getSoundProfile(asset.soundId);
+              const soundKey = `lib-${asset.id}`;
+              const isPlayingThisSound = playingSoundKey === soundKey;
+
+              return (
+                <div
+                  key={asset.id}
+                  data-gsap-card
+                  className="flex items-center gap-2 p-2 rounded-xl bg-[#25282D] hover:bg-[#2C3036] border border-white/5 hover:border-[#00CAE0]/45 transition"
+                >
+                  {/* Isometric Preview Thumbnail */}
+                  <button
+                    type="button"
+                    onClick={() => onSpawnLibraryAsset(asset)}
+                    className="w-[70px] h-[50px] shrink-0 rounded-lg bg-[#1A1D21] border border-white/5 flex items-center justify-center overflow-hidden cursor-pointer"
+                    title={`إضافة ${asset.name} إلى المشهد`}
+                  >
+                    {thumb ? (
+                      <img
+                        src={thumb}
+                        alt={asset.name}
+                        className="w-full h-full object-contain"
+                        draggable={false}
+                      />
+                    ) : (
+                      <span
+                        className="w-7 h-4 rounded"
+                        style={{ backgroundColor: asset.primaryColor }}
+                      />
+                    )}
+                  </button>
+
+                  {/* Asset Identity + Paired Sound Control right beside it */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[12px] font-semibold text-white truncate">
+                        {asset.name}
+                      </span>
+                      {!asset.builtIn && (
+                        <span className="text-[9px] px-1 py-0.5 rounded bg-[#00CAE0]/20 text-[#7DF3FF] shrink-0">
+                          مخصص
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-[#9A9A9A] truncate">
+                      {asset.subtitle} · سرعة {asset.defaultSpeed.toFixed(1)}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleSoundPreview(soundKey, asset.soundId, asset.customSoundUrl)
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium transition cursor-pointer ${
+                          isPlayingThisSound
+                            ? 'bg-[#00CAE0] text-[#09181C]'
+                            : 'bg-[#1A2429] text-[#8CE6F0] border border-[#00CAE0]/30 hover:bg-[#22323A]'
+                        }`}
+                        title="تشغيل صوت الآلية أو الشخص"
+                      >
+                        <span>{isPlayingThisSound ? '■ إيقاف الصوت' : '🔊'}</span>
+                        <span className="truncate max-w-[130px]">{soundProf.name}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Spawn & Delete Controls */}
+                  <div className="flex flex-col gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onSpawnLibraryAsset(asset)}
+                      className="px-2.5 py-1 rounded-lg bg-[#00CAE0] hover:bg-[#19D4E8] text-[#09181C] text-[10.5px] font-bold cursor-pointer"
+                    >
+                      + للمشهد
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteLibraryAsset(asset.id)}
+                      className="px-2.5 py-0.5 rounded-lg bg-[#342527] hover:bg-[#492C30] text-[#FF8C8C] text-[10px] font-medium cursor-pointer"
+                      aria-label={`حذف ${asset.name}`}
+                    >
+                      حذف
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <ToolSheet title="استوديو المشهد · Three.js 3D + GSAP" onClose={onClose}>
+    <ToolSheet title="استوديو المشهد · الآليات والأشخاص والفيزياء" onClose={onClose}>
       <input
         ref={backdropInputRef}
         type="file"
@@ -127,16 +613,27 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
           e.target.value = '';
         }}
       />
+      <input
+        ref={libraryImportRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onImportAssetLibraryFile(f);
+          e.target.value = '';
+        }}
+      />
 
       {/* 5-Tab Pro Studio Switcher */}
       <div className="grid grid-cols-5 gap-1 mb-3 bg-[#141517] p-1 rounded-xl">
         {(
           [
+            ['cars', `آليات (${assetLibrary.vehicles.length})`],
+            ['people', `أشخاص (${assetLibrary.people.length})`],
             ['director', 'الإخراج'],
-            ['cars', `سيارات (${CAR_VAULT.length})`],
-            ['people', `أشخاص (${PERSON_VAULT.length})`],
-            ['production', `قوالب/QA`],
-            ['scene', `السجل (${actionLog.length})`],
+            ['production', 'قوالب/QA'],
+            ['scene', `المشهد (${actors.length})`],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -158,8 +655,8 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
       <div className="flex items-center justify-between gap-2 mb-3 px-2.5 py-2 rounded-xl bg-[#24272B] border border-white/5">
         <p className="text-[11px] text-[#CFCFCF] leading-snug">
           {selectedActor
-            ? `المحدد: «${selectedActor.name}» — المس الصورة لتوجيهه أو اسحبه لتسجيل المسار.`
-            : 'اختر إخراجاً جاهزاً أو أضف سيارة/شخصاً من الخزنة ثم المس الصورة للتحريك.'}
+            ? `المحدد: «${selectedActor.name}» — المس الشارع لتحريكه طبيعياً (محمي من الرصيف).`
+            : 'أضف آلية أو شخصاً وجرّب صوته، ثم المس الشارع لتسجيل حركة طبيعية متفاعلة مع المسار.'}
         </p>
         <button
           type="button"
@@ -175,37 +672,92 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
       </div>
 
       <div ref={contentRef}>
-        {/* TAB 1: 3D DIRECTOR (Three.js + GSAP + Anatomy Reveal + Shotcraft + MG-Styles-15) */}
+        {/* TAB 1: VEHICLES LIBRARY WITH PAIRED SOUNDS + CREATE/DELETE */}
+        {tab === 'cars' && renderAssetLibraryTab('car')}
+
+        {/* TAB 2: PEOPLE LIBRARY WITH PAIRED SOUNDS + CREATE/DELETE */}
+        {tab === 'people' && renderAssetLibraryTab('person')}
+
+        {/* TAB 3: 3D DIRECTOR, ROAD PHYSICS & LIGHTING */}
         {tab === 'director' && (
           <div className="space-y-3.5">
+            {/* Road/Curb Physics + Static Car Removal + Live Actor Sounds Controls */}
+            <div data-gsap-card className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateStudioConfig({
+                    enforceRoadPhysics: !(cfg.enforceRoadPhysics !== false),
+                  })
+                }
+                className={`py-2 px-1.5 rounded-xl text-[10.5px] font-semibold border transition cursor-pointer ${
+                  cfg.enforceRoadPhysics !== false
+                    ? 'bg-[#14373D] border-[#00CAE0] text-[#8AF4FF]'
+                    : 'bg-[#24272B] border-white/5 text-[#A0A0A0]'
+                }`}
+              >
+                حماية الرصيف: {cfg.enforceRoadPhysics !== false ? 'مفعّل' : 'حر'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateStudioConfig({
+                    hideStaticCar: !(cfg.hideStaticCar !== false),
+                  })
+                }
+                className={`py-2 px-1.5 rounded-xl text-[10.5px] font-semibold border transition cursor-pointer ${
+                  cfg.hideStaticCar !== false
+                    ? 'bg-[#14373D] border-[#00CAE0] text-[#8AF4FF]'
+                    : 'bg-[#24272B] border-white/5 text-[#A0A0A0]'
+                }`}
+              >
+                إخفاء الثابتة: {cfg.hideStaticCar !== false ? 'نعم' : 'لا'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateStudioConfig({
+                    actorSoundsEnabled: !(cfg.actorSoundsEnabled !== false),
+                  })
+                }
+                className={`py-2 px-1.5 rounded-xl text-[10.5px] font-semibold border transition cursor-pointer ${
+                  cfg.actorSoundsEnabled !== false
+                    ? 'bg-[#14373D] border-[#00CAE0] text-[#8AF4FF]'
+                    : 'bg-[#24272B] border-white/5 text-[#A0A0A0]'
+                }`}
+              >
+                صوت الآليات: {cfg.actorSoundsEnabled !== false ? 'مفعّل' : 'صامت'}
+              </button>
+            </div>
+
             {/* Engine + Particles Quick Controls */}
             <div data-gsap-card className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={() => onUpdateStudioConfig({ engine: '3d' })}
-                className={`py-2 px-2 rounded-xl text-[11.5px] font-semibold border transition cursor-pointer ${
+                className={`py-2 px-2 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
                   cfg.engine === '3d'
                     ? 'bg-[#00CAE0]/18 border-[#00CAE0] text-[#7DF3FF]'
                     : 'bg-[#24272B] border-white/5 text-[#BDBDBD]'
                 }`}
               >
-                محرك 3D Three.js
+                محرك 3D إيزومتري
               </button>
               <button
                 type="button"
                 onClick={() => onUpdateStudioConfig({ engine: '2d' })}
-                className={`py-2 px-2 rounded-xl text-[11.5px] font-semibold border transition cursor-pointer ${
+                className={`py-2 px-2 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
                   cfg.engine === '2d'
                     ? 'bg-[#00CAE0]/18 border-[#00CAE0] text-[#7DF3FF]'
                     : 'bg-[#24272B] border-white/5 text-[#BDBDBD]'
                 }`}
               >
-                كلاسيك 2D
+                رسم 2D مطابق
               </button>
               <button
                 type="button"
                 onClick={() => onUpdateStudioConfig({ particles: !cfg.particles })}
-                className={`py-2 px-2 rounded-xl text-[11.5px] font-medium border transition cursor-pointer ${
+                className={`py-2 px-2 rounded-xl text-[11px] font-medium border transition cursor-pointer ${
                   cfg.particles
                     ? 'bg-[#2B373B] border-[#00CAE0]/50 text-[#C8F5FA]'
                     : 'bg-[#24272B] border-white/5 text-[#9A9A9A]'
@@ -218,7 +770,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
             {/* One-Tap Auto Director Choreography Presets */}
             <div data-gsap-card className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-[#9A9A9A]">
-                <span>إخراج تلقائي بضغطة واحدة (Shotcraft + Anatomy + MG-15)</span>
+                <span>إخراج تلقائي بمسارات طبيعية ملتزمة بالشارع</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {AUTO_DIRECTOR_SCENARIOS.map((sc) => (
@@ -229,7 +781,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                     className="text-right p-2 rounded-xl bg-[#25282D] hover:bg-[#2F343B] border border-white/5 hover:border-[#00CAE0]/60 transition active:scale-[0.98] cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11.5px] font-semibold text-white truncate">
+                      <span className="text-[11px] font-semibold text-white truncate">
                         {sc.title}
                       </span>
                       <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-[#00CAE0]/15 text-[#00CAE0] shrink-0">
@@ -288,7 +840,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
 
             {/* 3D Lighting Mood */}
             <div data-gsap-card className="space-y-1.5">
-              <div className="text-[11px] text-[#9A9A9A]">إضاءة المشهد ثلاثية الأبعاد</div>
+              <div className="text-[11px] text-[#9A9A9A]">إضاءة المشهد</div>
               <div className="grid grid-cols-3 gap-1.5">
                 {STUDIO_LIGHTING_PRESETS.map((lt) => {
                   const active = cfg.lighting === lt.id;
@@ -345,9 +897,9 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
               </div>
             </div>
 
-            {/* Film & Motion-Design Styles (mg-styles-15 + lemo-opuscar + Anatomy) */}
+            {/* Film & Motion-Design Styles */}
             <div data-gsap-card className="space-y-1.5">
-              <div className="text-[11px] text-[#9A9A9A]">الأساليب البصرية (MG-Styles-15 · Lemo-Opuscar)</div>
+              <div className="text-[11px] text-[#9A9A9A]">الأساليب البصرية</div>
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                 {STUDIO_FILM_STYLES.map((st) => {
                   const active = cfg.filmStyle === st.id;
@@ -376,7 +928,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
 
             {/* GSAP Motion Easing Curves */}
             <div data-gsap-card className="space-y-1.5">
-              <div className="text-[11px] text-[#9A9A9A]">منحنى حركة العناصر (GSAP Easing)</div>
+              <div className="text-[11px] text-[#9A9A9A]">منحنى الحركة (GSAP Easing)</div>
               <div className="grid grid-cols-3 gap-1.5">
                 {STUDIO_EASE_PRESETS.map((ez) => {
                   const active = cfg.motionEase === ez.id;
@@ -400,86 +952,9 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
           </div>
         )}
 
-        {/* TAB 2: CARS VAULT */}
-        {tab === 'cars' && (
-          <div className="grid grid-cols-3 gap-2">
-            {CAR_VAULT.map((car) => {
-              const thumb = getVaultActorPreviewUrl('car', car.modelId);
-              return (
-                <button
-                  key={car.modelId}
-                  data-gsap-card
-                  type="button"
-                  onClick={() => onSpawnCar(car.modelId)}
-                  className="group flex flex-col items-center p-2 rounded-xl bg-[#26282C] hover:bg-[#30343A] border border-white/5 hover:border-[#00CAE0]/60 active:scale-95 transition cursor-pointer"
-                >
-                  <div className="w-full h-[54px] flex items-center justify-center overflow-hidden rounded-lg bg-[#1D1F22]">
-                    {thumb ? (
-                      <img
-                        src={thumb}
-                        alt={car.name}
-                        className="w-full h-full object-contain"
-                        draggable={false}
-                      />
-                    ) : (
-                      <span
-                        className="w-8 h-4 rounded"
-                        style={{ backgroundColor: car.primaryColor }}
-                      />
-                    )}
-                  </div>
-                  <span className="text-[11.5px] font-medium text-[#EFEFEF] mt-1.5 truncate max-w-full">
-                    {car.name}
-                  </span>
-                  <span className="text-[10px] text-[#8E8E8E]">{car.subtitle}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* TAB 3: PEOPLE VAULT */}
-        {tab === 'people' && (
-          <div className="grid grid-cols-3 gap-2">
-            {PERSON_VAULT.map((person) => {
-              const thumb = getVaultActorPreviewUrl('person', person.modelId);
-              return (
-                <button
-                  key={person.modelId}
-                  data-gsap-card
-                  type="button"
-                  onClick={() => onSpawnPerson(person.modelId)}
-                  className="group flex flex-col items-center p-2 rounded-xl bg-[#26282C] hover:bg-[#30343A] border border-white/5 hover:border-[#00CAE0]/60 active:scale-95 transition cursor-pointer"
-                >
-                  <div className="w-full h-[54px] flex items-center justify-center overflow-hidden rounded-lg bg-[#1D1F22]">
-                    {thumb ? (
-                      <img
-                        src={thumb}
-                        alt={person.name}
-                        className="w-full h-full object-contain"
-                        draggable={false}
-                      />
-                    ) : (
-                      <span
-                        className="w-5 h-7 rounded-full"
-                        style={{ backgroundColor: person.primaryColor }}
-                      />
-                    )}
-                  </div>
-                  <span className="text-[11.5px] font-medium text-[#EFEFEF] mt-1.5 truncate max-w-full">
-                    {person.name}
-                  </span>
-                  <span className="text-[10px] text-[#8E8E8E]">{person.subtitle}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {/* TAB 4: REUSABLE TEMPLATES, VIDEO MANIFEST & VIDEO DIRECTOR QA */}
         {tab === 'production' && (
           <div className="space-y-3">
-            {/* Manifest Viewer Link & Custom Template Title Input */}
             <div data-gsap-card className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#22262B] border border-white/5">
               <div className="min-w-0">
                 <div className="text-[11.5px] font-semibold text-white truncate">
@@ -499,13 +974,10 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
               </a>
             </div>
 
-            {/* Reusable Production Templates (Section 13 Priorities 3 & 4) */}
             <div data-gsap-card className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-[#9A9A9A]">
-                  المشهد المرجعي والقوالب (فصل المحتوى عن الحركة):
-                </span>
-              </div>
+              <span className="text-[11px] text-[#9A9A9A]">
+                المشهد المرجعي والقوالب (فصل المحتوى عن الحركة):
+              </span>
               <input
                 type="text"
                 value={templateTitle}
@@ -541,7 +1013,6 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
               </div>
             </div>
 
-            {/* Video Director Independent QA Report (Sections 9, 10 & 15) */}
             <div data-gsap-card className="p-2.5 rounded-xl bg-[#202327] border border-white/5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11.5px] font-semibold text-[#EAEAEA]">
@@ -562,7 +1033,6 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                 </div>
               </div>
 
-              {/* Acceptance Gates */}
               <div className="space-y-1">
                 {qaReport.acceptanceGates.map((gate) => (
                   <div
@@ -587,7 +1057,6 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                 ))}
               </div>
 
-              {/* Timestamped Findings */}
               {qaReport.findings.length > 0 && (
                 <div className="space-y-1 pt-1 border-t border-white/10">
                   <div className="text-[10.5px] text-[#9A9A9A]">
@@ -618,10 +1087,9 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
           </div>
         )}
 
-        {/* TAB 5: SCENE ACTORS, SETTINGS & RECORDED ACTIONS LOG */}
+        {/* TAB 5: ACTIVE SCENE ACTORS, SOUND LINKING & RECORDED ACTION LOG */}
         {tab === 'scene' && (
           <div className="space-y-3">
-            {/* Scene Backdrop & Duration Controls */}
             <div data-gsap-card className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
@@ -646,18 +1114,22 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
               </button>
             </div>
 
-            {/* Active Actors in Scene */}
             <div data-gsap-card className="space-y-1.5">
               <div className="text-[11px] text-[#8E8E8E]">
                 العناصر داخل المشهد ({actors.length}) — الوقت الحالي {formatTimecode(currentTime)}:
               </div>
               {actors.length === 0 ? (
                 <p className="text-[12px] text-[#7D7D7D] py-3 text-center bg-[#232529] rounded-xl">
-                  لا توجد سيارات أو أشخاص بعد. أضفهم من الخزنة!
+                  لا توجد آليات أو أشخاص بعد. أضفهم من تبويب الآليات أو الأشخاص!
                 </p>
               ) : (
                 actors.map((actor) => {
                   const isSel = actor.id === selectedActorId;
+                  const actorSoundId =
+                    actor.soundId ?? getDefaultSoundForModel(actor.kind, actor.modelId);
+                  const soundKey = `scene-${actor.id}`;
+                  const isPlayingThisSound = playingSoundKey === soundKey;
+
                   return (
                     <div
                       key={actor.id}
@@ -686,6 +1158,21 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              handleToggleSoundPreview(
+                                soundKey,
+                                actorSoundId,
+                                actor.customSoundUrl,
+                              );
+                            }}
+                            className="text-[11px] text-[#7DF3FF] hover:underline cursor-pointer"
+                            title="تجربة صوت العنصر"
+                          >
+                            {isPlayingThisSound ? '■' : '🔊'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
                               onClearActorPath(actor.id);
                             }}
                             className="text-[10.5px] text-[#FFD447] hover:underline cursor-pointer"
@@ -707,39 +1194,61 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
 
                       {isSel && (
                         <div
-                          className="grid grid-cols-2 gap-3 mt-2.5 pt-2 border-t border-white/10"
+                          className="space-y-2 mt-2.5 pt-2 border-t border-white/10"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <label className="flex flex-col gap-1 text-[10.5px] text-[#C4DDE2]">
-                            <span>الحجم {Math.round(actor.scale * 100)}%</span>
-                            <input
-                              type="range"
-                              min={60}
-                              max={170}
-                              step={5}
-                              value={Math.round(actor.scale * 100)}
+                          <div className="grid grid-cols-2 gap-3">
+                            <label className="flex flex-col gap-1 text-[10.5px] text-[#C4DDE2]">
+                              <span>الحجم {Math.round(actor.scale * 100)}%</span>
+                              <input
+                                type="range"
+                                min={70}
+                                max={145}
+                                step={5}
+                                value={Math.round(actor.scale * 100)}
+                                onChange={(e) =>
+                                  onUpdateActor(actor.id, { scale: Number(e.target.value) / 100 })
+                                }
+                                className="cap-slider"
+                                dir="ltr"
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1 text-[10.5px] text-[#C4DDE2]">
+                              <span>السرعة الطبيعية {actor.speed.toFixed(1)}</span>
+                              <input
+                                type="range"
+                                min={actor.kind === 'car' ? 4.5 : 1.5}
+                                max={actor.kind === 'car' ? 15 : 5}
+                                step={0.2}
+                                value={Number(actor.speed.toFixed(1))}
+                                onChange={(e) =>
+                                  onUpdateActor(actor.id, { speed: Number(e.target.value) })
+                                }
+                                className="cap-slider"
+                                dir="ltr"
+                              />
+                            </label>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-[#9EBEC5] shrink-0">الصوت المرافق:</span>
+                            <select
+                              value={actorSoundId}
                               onChange={(e) =>
-                                onUpdateActor(actor.id, { scale: Number(e.target.value) / 100 })
+                                onUpdateActor(actor.id, { soundId: e.target.value as ActorSoundId })
                               }
-                              className="cap-slider"
-                              dir="ltr"
-                            />
-                          </label>
-                          <label className="flex flex-col gap-1 text-[10.5px] text-[#C4DDE2]">
-                            <span>السرعة {Math.round(actor.speed)}</span>
-                            <input
-                              type="range"
-                              min={5}
-                              max={35}
-                              step={1}
-                              value={Math.round(actor.speed)}
-                              onChange={(e) =>
-                                onUpdateActor(actor.id, { speed: Number(e.target.value) })
-                              }
-                              className="cap-slider"
-                              dir="ltr"
-                            />
-                          </label>
+                              className="flex-1 px-2 py-1 rounded-lg bg-[#142024] border border-white/10 text-[10.5px] text-white"
+                            >
+                              {ACTOR_SOUND_PROFILES.filter(
+                                (s) =>
+                                  s.category === (actor.kind === 'car' ? 'vehicle' : 'person') ||
+                                  s.id === 'silent',
+                              ).map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -748,11 +1257,10 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
               )}
             </div>
 
-            {/* Chronological Recorded Action Log */}
             {actionLog.length > 0 && (
               <div data-gsap-card className="space-y-1.5 pt-1 border-t border-[#2C2E32]">
                 <div className="text-[11px] text-[#8E8E8E]">
-                  سجل الإجراءات المسجّلة على الخط الزمني (اضغط للانتقال للوقت):
+                  سجل الإجراءات المسجّلة على الخط الزمني:
                 </div>
                 <div className="space-y-1 max-h-[140px] overflow-y-auto no-scrollbar">
                   {actionLog.map((entry) => (

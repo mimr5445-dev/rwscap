@@ -177,7 +177,7 @@ describe('Next-Gen Studio Engine (GSAP + Three.js Config + Anatomy Reveal)', () 
     const raw = serializeProjectJson(project, DEFAULT_EXPORT_SETTINGS);
     const { data, error } = deserializeProjectJson(raw);
     expect(error).toBeNull();
-    expect(data?.project.studioConfig).toEqual(customConfig);
+    expect(data?.project.studioConfig).toMatchObject(customConfig);
 
     // Sanitizes corrupted/invalid studio values back to safe defaults
     const tampered = raw

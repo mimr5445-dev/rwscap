@@ -61,8 +61,8 @@ export function renderStudioEditorGuides(
       if (pose.visible) {
         const px = (pose.x / 100) * w;
         const py = (pose.y / 100) * h;
-        const pulse = 1 + Math.sin(currentTime * 6) * 0.08;
-        const r = (sel.kind === 'car' ? 36 : 22) * sel.scale * scaleRef * pulse;
+        const pulse = 1 + Math.sin(currentTime * 5) * 0.06;
+        const r = (sel.kind === 'car' ? 24 : 14) * sel.scale * scaleRef * pulse;
         ctx.save();
         ctx.strokeStyle = '#00CAE0';
         ctx.lineWidth = 2;

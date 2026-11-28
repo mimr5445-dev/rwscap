@@ -45,9 +45,13 @@ export async function exportProjectVideo(
   const totalDuration = getTotalDuration(state.clips);
   const fps = settings.fps;
 
-  // Combine canvas video stream with live Web Audio stream when audio tracks are active
+  // Combine canvas video stream with live Web Audio stream (music + synchronized vehicle/person sounds)
   const videoStream = canvas.captureStream(fps);
-  const audioMux = audioEngine.createExportAudioStream(state.audioClips, state.mutedMain);
+  const audioMux = audioEngine.createExportAudioStream(state.audioClips, state.mutedMain, {
+    actors: state.sceneActors,
+    totalDuration,
+    actorSoundsEnabled: state.studioConfig?.actorSoundsEnabled !== false,
+  });
   const hasAudio = Boolean(audioMux.stream && audioMux.stream.getAudioTracks().length > 0);
 
   const combinedStream = new MediaStream([
@@ -61,20 +65,32 @@ export async function exportProjectVideo(
 
   const mimeType = preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
 
-  // Ensure image clips are decoded before recording
+  // Ensure image clips (including clean desert-station road backdrop) are decoded before recording
+  const urlsToPreload = new Set<string>();
+  for (const c of state.clips) {
+    if (c.type === 'image' && c.srcUrl) {
+      urlsToPreload.add(c.srcUrl);
+      if (
+        c.srcUrl === '/scenes/desert-station.jpg' &&
+        state.studioConfig?.hideStaticCar !== false
+      ) {
+        urlsToPreload.add('/scenes/desert-station-clean.jpg');
+      }
+    }
+  }
   await Promise.all(
-    state.clips
-      .filter((c) => c.type === 'image' && c.srcUrl && !mediaCache.images.has(c.srcUrl))
+    Array.from(urlsToPreload)
+      .filter((url) => !mediaCache.images.has(url))
       .map(
-        (c) =>
+        (url) =>
           new Promise<void>((resolve) => {
             const img = new Image();
             img.onload = () => {
-              mediaCache.images.set(c.srcUrl!, img);
+              mediaCache.images.set(url, img);
               resolve();
             };
             img.onerror = () => resolve();
-            img.src = c.srcUrl!;
+            img.src = url;
           }),
       ),
   );

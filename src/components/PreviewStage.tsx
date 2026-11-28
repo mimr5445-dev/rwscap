@@ -138,14 +138,23 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     requestAnimationFrame(step);
   };
 
-  // Preload uploaded & studio scene images & sync video elements playback/mute state
+  // Preload uploaded & studio scene images (including clean road backdrop) & sync video elements
   useEffect(() => {
-    for (const clip of state.clips) {
-      if (clip.type === 'image' && clip.srcUrl && !mediaCache.images.has(clip.srcUrl)) {
+    const ensureImage = (url: string) => {
+      if (!mediaCache.images.has(url)) {
         const img = new Image();
         img.onload = () => setMediaTick((v) => v + 1);
-        img.src = clip.srcUrl;
-        mediaCache.images.set(clip.srcUrl, img);
+        img.src = url;
+        mediaCache.images.set(url, img);
+      }
+    };
+
+    for (const clip of state.clips) {
+      if (clip.type === 'image' && clip.srcUrl) {
+        ensureImage(clip.srcUrl);
+        if (clip.srcUrl === '/scenes/desert-station.jpg') {
+          ensureImage('/scenes/desert-station-clean.jpg');
+        }
       }
       if (clip.type === 'video' && clip.srcUrl && !mediaCache.videos.has(clip.srcUrl)) {
         const vid = document.createElement('video');
@@ -158,12 +167,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
       }
     }
     for (const ov of state.overlays) {
-      if (ov.srcUrl && !mediaCache.images.has(ov.srcUrl)) {
-        const img = new Image();
-        img.onload = () => setMediaTick((v) => v + 1);
-        img.src = ov.srcUrl;
-        mediaCache.images.set(ov.srcUrl, img);
-      }
+      if (ov.srcUrl) ensureImage(ov.srcUrl);
     }
   }, [state.clips, state.overlays, mediaCache]);
 
@@ -235,7 +239,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     let bestId: string | null = null;
     let bestDist = 9.5; // generous touch radius in %
     for (const actor of actors) {
-      const pose = evaluateActorAtTime(actor, currentTime, studioConfig.motionEase);
+      const pose = evaluateActorAtTime(actor, currentTime, studioConfig.motionEase, state.aspectRatio);
       if (!pose.visible) continue;
       const dist = Math.hypot(pose.x - xPct, pose.y - yPct);
       if (dist < bestDist) {

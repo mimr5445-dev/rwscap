@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import {
+  AspectRatioId,
   CarModelId,
   PersonModelId,
   SceneActor,
   StudioConfig,
   StudioLightingId,
 } from '../types/editor';
+import { computeTrafficYieldMap } from './roadPhysics';
 import { evaluateActorAtTime } from './sceneActors';
 import { StudioCameraTransform } from './studioEngine';
 
@@ -19,6 +21,7 @@ interface CarRigMeta {
   wheels: THREE.Object3D[];
   headlightCones: THREE.Mesh[];
   headlightBulbs: THREE.Mesh[];
+  taillightBulbs: THREE.Mesh[];
   policeRed?: THREE.Mesh;
   policeBlue?: THREE.Mesh;
 }
@@ -36,6 +39,7 @@ interface ActorRig {
   root: THREE.Group;
   tiltGroup: THREE.Group;
   yawGroup: THREE.Group;
+  shadowGroup: THREE.Group;
   parts: ExplodablePart[];
   carMeta?: CarRigMeta;
   personMeta?: PersonRigMeta;
@@ -55,10 +59,14 @@ function registerPart(
   });
 }
 
-function makeStandardMat(
+/**
+ * Matte architectural shading matching the desert gas station illustration
+ * (high roughness, minimal metallic gloss, crisp warm-neutral tones).
+ */
+function makeArchitecturalMat(
   color: string | number,
-  roughness = 0.42,
-  metalness = 0.22,
+  roughness = 0.88,
+  metalness = 0.04,
   emissive?: number,
   emissiveIntensity = 0,
 ): THREE.MeshStandardMaterial {
@@ -71,44 +79,68 @@ function makeStandardMat(
   });
 }
 
+/** Wheel with charcoal rubber tire + crisp cream-white hubcap (#EDE7DF) matching the original static car! */
 function buildWheelMesh(radius: number, width: number): THREE.Group {
   const wheel = new THREE.Group();
   const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 16);
   tireGeo.rotateX(Math.PI / 2);
-  const tire = new THREE.Mesh(tireGeo, makeStandardMat(0x1f2226, 0.85, 0.08));
+  const tire = new THREE.Mesh(tireGeo, makeArchitecturalMat(0x36322e, 0.92, 0.02));
   wheel.add(tire);
 
-  const rimGeo = new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, width * 1.06, 12);
+  const rimGeo = new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, width * 1.06, 14);
   rimGeo.rotateX(Math.PI / 2);
-  const rim = new THREE.Mesh(rimGeo, makeStandardMat(0xd4dce3, 0.28, 0.72));
+  const rim = new THREE.Mesh(rimGeo, makeArchitecturalMat(0xede7df, 0.72, 0.05));
   wheel.add(rim);
 
-  // Subtle spoke bar so wheel rotation is visibly crisp in 3D!
-  const spokeGeo = new THREE.BoxGeometry(radius * 0.95, radius * 0.18, width * 1.12);
-  const spoke = new THREE.Mesh(spokeGeo, makeStandardMat(0x525a63, 0.35, 0.6));
+  const spokeGeo = new THREE.BoxGeometry(radius * 0.82, radius * 0.16, width * 1.12);
+  const spoke = new THREE.Mesh(spokeGeo, makeArchitecturalMat(0x888076, 0.82, 0.05));
   wheel.add(spoke);
   return wheel;
+}
+
+/**
+ * Builds a crisp flat directional charcoal ground shadow offset toward the exact sun direction
+ * of `desert-station.jpg` (+right, slightly down-right) instead of a generic blurry ellipse.
+ */
+function buildDirectionalShadowMesh(len: number, wid: number): THREE.Group {
+  const shadowGroup = new THREE.Group();
+  const shadowGeo = new THREE.PlaneGeometry(len * 1.12, wid * 1.24);
+  shadowGeo.rotateX(-Math.PI / 2);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x2e2a26,
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false,
+  });
+  const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+  // Offset along exact upper-left sun ray -> flat shadow lands on upper-right/right side!
+  shadowMesh.position.set(len * 0.18, 0.02, -wid * 0.26);
+  shadowGroup.add(shadowMesh);
+  return shadowGroup;
 }
 
 function buildCar3DRig(
   modelId: CarModelId,
   primaryColor: string,
   accentColor: string,
-): { group: THREE.Group; parts: ExplodablePart[]; carMeta: CarRigMeta } {
+): { group: THREE.Group; shadowGroup: THREE.Group; parts: ExplodablePart[]; carMeta: CarRigMeta } {
   const group = new THREE.Group();
   const parts: ExplodablePart[] = [];
   const wheels: THREE.Object3D[] = [];
   const headlightCones: THREE.Mesh[] = [];
   const headlightBulbs: THREE.Mesh[] = [];
+  const taillightBulbs: THREE.Mesh[] = [];
   let policeRed: THREE.Mesh | undefined;
   let policeBlue: THREE.Mesh | undefined;
 
-  const bodyMat = makeStandardMat(primaryColor, 0.34, 0.28);
-  const accentMat = makeStandardMat(accentColor, 0.52, 0.25);
-  const glassMat = makeStandardMat(0x1f2e3b, 0.14, 0.65);
-  const bumperMat = makeStandardMat(0x2d3238, 0.62, 0.35);
-  const headlightMat = makeStandardMat(0xfff5d4, 0.2, 0.1, 0xffeaa0, 0.65);
-  const taillightMat = makeStandardMat(0xe54646, 0.25, 0.1, 0xff2b2b, 0.7);
+  const bodyMat = makeArchitecturalMat(primaryColor, 0.88, 0.04);
+  const accentMat = makeArchitecturalMat(accentColor, 0.86, 0.05);
+  // Pale sky-grey side glass + muted cool slate front glass matching the original highway sedan!
+  const glassSideMat = makeArchitecturalMat(0xdce2e6, 0.65, 0.08);
+  const glassFrontMat = makeArchitecturalMat(0x9ca6ad, 0.62, 0.08);
+  const bumperMat = makeArchitecturalMat(0x45403b, 0.9, 0.05);
+  const headlightMat = makeArchitecturalMat(0xfff4ce, 0.4, 0.05, 0xffe8a0, 0.55);
+  const taillightMat = makeArchitecturalMat(0xa9463e, 0.45, 0.05, 0xff2b2b, 0.25);
   const coneMat = new THREE.MeshBasicMaterial({
     color: 0xfff1c2,
     transparent: true,
@@ -118,237 +150,265 @@ function buildCar3DRig(
     side: THREE.DoubleSide,
   });
 
-  // Ground contact shadow ellipse
-  const shadowGeo = new THREE.CircleGeometry(modelId === 'moto' ? 1.55 : 2.35, 24);
-  shadowGeo.rotateX(-Math.PI / 2);
-  shadowGeo.scale(1.15, 1, modelId === 'moto' ? 0.5 : 0.68);
-  const shadowMat = new THREE.MeshBasicMaterial({
-    color: 0x120d08,
-    transparent: true,
-    opacity: 0.34,
-    depthWrite: false,
-  });
-  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-  shadow.position.set(0, 0.02, 0);
-  group.add(shadow);
-
   if (modelId === 'moto') {
-    // Desert Motorcycle 3D multi-part rig
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.55, 0.45), bodyMat);
-    frame.position.set(0, 0.95, 0);
+    const shadowGroup = buildDirectionalShadowMesh(2.4, 0.9);
+    group.add(shadowGroup);
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.52, 0.44), bodyMat);
+    frame.position.set(0, 0.88, 0);
     group.add(frame);
     registerPart(parts, frame, 0, 0.7, 0);
 
-    const tank = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.48, 0.62), bodyMat);
-    tank.position.set(0.35, 1.38, 0);
+    const tank = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.45, 0.58), bodyMat);
+    tank.position.set(0.32, 1.3, 0);
     group.add(tank);
-    registerPart(parts, tank, 0.3, 1.65, 0);
+    registerPart(parts, tank, 0.3, 1.5, 0);
 
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.28, 0.52), accentMat);
-    seat.position.set(-0.55, 1.24, 0);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.26, 0.5), accentMat);
+    seat.position.set(-0.52, 1.18, 0);
     group.add(seat);
-    registerPart(parts, seat, -0.5, 1.5, 0);
+    registerPart(parts, seat, -0.5, 1.4, 0);
 
-    const fork = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, 0.52), bumperMat);
-    fork.position.set(1.02, 1.18, 0);
-    fork.rotation.z = 0.28;
-    group.add(fork);
-    registerPart(parts, fork, 1.2, 1.0, 0);
-
-    const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.25, 10), bumperMat);
-    handlebar.rotation.x = Math.PI / 2;
-    handlebar.position.set(0.88, 1.72, 0);
-    group.add(handlebar);
-    registerPart(parts, handlebar, 0.9, 2.2, 0);
-
-    const frontWheel = buildWheelMesh(0.56, 0.3);
-    frontWheel.position.set(1.22, 0.56, 0);
+    const frontWheel = buildWheelMesh(0.52, 0.28);
+    frontWheel.position.set(1.12, 0.52, 0);
     group.add(frontWheel);
     wheels.push(frontWheel);
-    registerPart(parts, frontWheel, 1.4, -0.25, 0);
+    registerPart(parts, frontWheel, 1.3, -0.25, 0);
 
-    const rearWheel = buildWheelMesh(0.56, 0.34);
-    rearWheel.position.set(-1.12, 0.56, 0);
+    const rearWheel = buildWheelMesh(0.52, 0.32);
+    rearWheel.position.set(-1.05, 0.52, 0);
     group.add(rearWheel);
     wheels.push(rearWheel);
-    registerPart(parts, rearWheel, -1.4, -0.25, 0);
+    registerPart(parts, rearWheel, -1.3, -0.25, 0);
 
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), headlightMat);
-    lamp.position.set(1.28, 1.42, 0);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), headlightMat);
+    lamp.position.set(1.18, 1.32, 0);
     group.add(lamp);
     headlightBulbs.push(lamp);
-    registerPart(parts, lamp, 1.6, 1.3, 0);
+    registerPart(parts, lamp, 1.4, 1.2, 0);
 
-    const coneGeo = new THREE.ConeGeometry(0.95, 4.2, 16, 1, true);
+    const coneGeo = new THREE.ConeGeometry(0.85, 3.8, 14, 1, true);
     coneGeo.rotateZ(Math.PI / 2);
     const cone = new THREE.Mesh(coneGeo, coneMat);
-    cone.position.set(3.35, 1.18, 0);
+    cone.position.set(3.05, 1.1, 0);
     group.add(cone);
     headlightCones.push(cone);
 
-    return { group, parts, carMeta: { wheels, headlightCones, headlightBulbs } };
+    return { group, shadowGroup, parts, carMeta: { wheels, headlightCones, headlightBulbs, taillightBulbs } };
   }
 
-  // Standard 4-wheel vehicles with distinct silhouettes & Anatomy Reveal sub-assemblies
   const isSport = modelId === 'sport';
   const isVan = modelId === 'van';
   const isPickup = modelId === 'pickup';
+  const isSuv = modelId === 'suv';
+  const isTruck = modelId === 'truck';
   const isPolice = modelId === 'police';
 
-  const bodyLen = isVan ? 4.35 : isPickup ? 4.45 : isSport ? 4.25 : 4.1;
-  const bodyH = isVan ? 1.15 : isSport ? 0.72 : 0.88;
-  const bodyW = isVan ? 2.02 : 1.9;
+  const bodyLen = isTruck
+    ? 5.2
+    : isVan || isPickup
+      ? 4.45
+      : isSuv
+        ? 4.35
+        : isSport
+          ? 4.2
+          : 4.12;
+  const bodyH = isTruck ? 0.86 : isVan ? 1.08 : isSuv ? 0.98 : isSport ? 0.7 : 0.84;
+  const bodyW = isTruck ? 2.08 : isVan || isSuv ? 1.96 : 1.86;
 
-  // 1. Lower Chassis Base (Anatomy foundation)
+  const shadowGroup = buildDirectionalShadowMesh(bodyLen, bodyW);
+  group.add(shadowGroup);
+
+  // 1. Lower Chassis Base
   const chassis = new THREE.Mesh(
-    new THREE.BoxGeometry(bodyLen * 0.94, 0.32, bodyW * 0.92),
+    new THREE.BoxGeometry(bodyLen * 0.94, 0.28, bodyW * 0.9),
     bumperMat,
   );
-  chassis.position.set(0, 0.48, 0);
+  chassis.position.set(0, 0.44, 0);
   group.add(chassis);
-  registerPart(parts, chassis, 0, -0.55, 0);
+  registerPart(parts, chassis, 0, -0.5, 0);
 
-  // 2. Main Sculpted Body Shell
+  // 2. Main Architectural Body Shell
   const body = new THREE.Mesh(new THREE.BoxGeometry(bodyLen, bodyH, bodyW), bodyMat);
-  body.position.set(0, 0.6 + bodyH / 2, 0);
+  body.position.set(0, 0.56 + bodyH / 2, 0);
   group.add(body);
-  registerPart(parts, body, 0, 0.45, 0);
+  registerPart(parts, body, 0, 0.42, 0);
 
-  // Front Hood / Bumper accent
-  const hood = new THREE.Mesh(
-    new THREE.BoxGeometry(bodyLen * 0.32, bodyH * 0.42, bodyW * 0.96),
-    bodyMat,
-  );
-  hood.position.set(bodyLen * 0.34, 0.64 + bodyH * 0.72, 0);
-  group.add(hood);
-  registerPart(parts, hood, 1.35, 1.1, 0);
-
-  // 3. Cabin & Greenhouse (Model-specific)
-  const cabinLen = isVan ? bodyLen * 0.82 : isPickup ? bodyLen * 0.38 : isSport ? bodyLen * 0.46 : bodyLen * 0.52;
-  const cabinH = isVan ? 0.95 : isSport ? 0.58 : 0.72;
-  const cabinX = isVan ? -0.15 : isPickup ? 0.35 : isSport ? -0.25 : -0.1;
-
-  const cabinGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(cabinLen, cabinH, bodyW * 0.84),
-    glassMat,
-  );
-  cabinGlass.position.set(cabinX, 0.6 + bodyH + cabinH / 2 - 0.04, 0);
-  group.add(cabinGlass);
-  registerPart(parts, cabinGlass, 0, 1.65, 0);
-
-  const roofCap = new THREE.Mesh(
-    new THREE.BoxGeometry(cabinLen * 0.92, 0.16, bodyW * 0.86),
-    isVan || isPolice ? accentMat : bodyMat,
-  );
-  roofCap.position.set(cabinX, 0.6 + bodyH + cabinH + 0.03, 0);
-  group.add(roofCap);
-  registerPart(parts, roofCap, 0, 2.55, 0);
-
-  // 4. Model-Specific Hero Details
-  if (isSport) {
-    // Rear aerodynamic GT spoiler + racing stripe
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.12, bodyW * 0.95), accentMat);
-    wing.position.set(-bodyLen * 0.45, 0.6 + bodyH + 0.34, 0);
-    group.add(wing);
-    registerPart(parts, wing, -1.4, 2.0, 0);
+  // 3. Model-Specific Upper Greenhouse / Cargo Box
+  if (isTruck) {
+    // Tall Cargo Box Container
+    const cargo = new THREE.Mesh(
+      new THREE.BoxGeometry(bodyLen * 0.66, 1.68, bodyW * 0.98),
+      bodyMat,
+    );
+    cargo.position.set(-bodyLen * 0.16, 0.56 + bodyH + 0.84, 0);
+    group.add(cargo);
+    registerPart(parts, cargo, -0.6, 1.85, 0);
 
     const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(bodyLen * 0.96, 0.05, 0.32),
+      new THREE.BoxGeometry(bodyLen * 0.665, 0.26, bodyW * 1.01),
       accentMat,
     );
-    stripe.position.set(0, 0.6 + bodyH + 0.03, 0);
+    stripe.position.set(-bodyLen * 0.16, 0.56 + bodyH + 0.72, 0);
     group.add(stripe);
-    registerPart(parts, stripe, 0.4, 1.4, 0);
-  } else if (isPickup) {
-    // Open Cargo Bed + Rollbar
-    const bedFloor = new THREE.Mesh(
-      new THREE.BoxGeometry(bodyLen * 0.44, 0.18, bodyW * 0.82),
+    registerPart(parts, stripe, -0.6, 1.5, 0);
+
+    // Cab-Over Front Cabin
+    const cab = new THREE.Mesh(
+      new THREE.BoxGeometry(bodyLen * 0.27, 1.15, bodyW * 0.9),
       accentMat,
     );
-    bedFloor.position.set(-bodyLen * 0.25, 0.6 + bodyH - 0.08, 0);
-    group.add(bedFloor);
-    registerPart(parts, bedFloor, -1.25, 1.15, 0);
+    cab.position.set(bodyLen * 0.35, 0.56 + bodyH + 0.57, 0);
+    group.add(cab);
+    registerPart(parts, cab, 1.1, 1.45, 0);
 
-    const cargoBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.85, 0.52, 1.15),
-      makeStandardMat(0xc59a62, 0.72, 0.05),
+    const cabWindshield = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.56, bodyW * 0.82),
+      glassFrontMat,
     );
-    cargoBox.position.set(-bodyLen * 0.26, 0.6 + bodyH + 0.24, 0);
-    group.add(cargoBox);
-    registerPart(parts, cargoBox, -1.35, 2.1, 0);
-  } else if (isVan) {
-    // Camper roof rack + surfboard / gear box
-    const rack = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.24, 1.2), bumperMat);
-    rack.position.set(-0.2, 0.6 + bodyH + cabinH + 0.24, 0);
-    group.add(rack);
-    registerPart(parts, rack, -0.2, 3.2, 0);
-  } else if (isPolice) {
-    // Animated Police Red & Blue Strobe Lightbar
-    const barBase = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 1.18), bumperMat);
-    barBase.position.set(cabinX, 0.6 + bodyH + cabinH + 0.16, 0);
-    group.add(barBase);
-    registerPart(parts, barBase, 0, 3.1, 0);
+    cabWindshield.position.set(bodyLen * 0.485, 0.56 + bodyH + 0.74, 0);
+    group.add(cabWindshield);
+    registerPart(parts, cabWindshield, 1.5, 1.7, 0);
+  } else {
+    const cabinLen = isVan
+      ? bodyLen * 0.84
+      : isSuv
+        ? bodyLen * 0.68
+        : isPickup
+          ? bodyLen * 0.38
+          : isSport
+            ? bodyLen * 0.45
+            : bodyLen * 0.52;
+    const cabinH = isVan ? 0.92 : isSuv ? 0.82 : isSport ? 0.54 : 0.68;
+    const cabinX = isVan
+      ? -0.14
+      : isSuv
+        ? -0.35
+        : isPickup
+          ? 0.36
+          : isSport
+            ? -0.25
+            : -0.12;
 
-    policeRed = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.18, 0.46),
-      makeStandardMat(0xff2a3c, 0.15, 0.1, 0xff1e33, 1.4),
+    // Multi-material cabin box: pale sky-grey side windows & muted slate front/rear glass
+    const cabinMats = [
+      glassFrontMat, // +X front windshield
+      glassFrontMat, // -X rear window
+      bodyMat,       // +Y top
+      bodyMat,       // -Y bottom
+      glassSideMat,  // +Z side window
+      glassSideMat,  // -Z side window
+    ];
+    const cabinGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(cabinLen, cabinH, bodyW * 0.84),
+      cabinMats,
     );
-    policeRed.position.set(cabinX, 0.6 + bodyH + cabinH + 0.26, -0.32);
-    group.add(policeRed);
-    registerPart(parts, policeRed, 0, 3.45, -0.65);
+    cabinGlass.position.set(cabinX, 0.56 + bodyH + cabinH / 2 - 0.03, 0);
+    group.add(cabinGlass);
+    registerPart(parts, cabinGlass, 0, 1.6, 0);
 
-    policeBlue = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.18, 0.46),
-      makeStandardMat(0x2088ff, 0.15, 0.1, 0x1a8cff, 1.4),
+    const roofCap = new THREE.Mesh(
+      new THREE.BoxGeometry(cabinLen * 0.94, 0.14, bodyW * 0.86),
+      isVan || isPolice ? accentMat : bodyMat,
     );
-    policeBlue.position.set(cabinX, 0.6 + bodyH + cabinH + 0.26, 0.32);
-    group.add(policeBlue);
-    registerPart(parts, policeBlue, 0, 3.45, 0.65);
+    roofCap.position.set(cabinX, 0.56 + bodyH + cabinH + 0.03, 0);
+    group.add(roofCap);
+    registerPart(parts, roofCap, 0, 2.45, 0);
+
+    if (isSport) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, bodyW * 0.94), accentMat);
+      wing.position.set(-bodyLen * 0.44, 0.56 + bodyH + 0.3, 0);
+      group.add(wing);
+      registerPart(parts, wing, -1.3, 1.9, 0);
+    } else if (isPickup) {
+      const bedFloor = new THREE.Mesh(
+        new THREE.BoxGeometry(bodyLen * 0.44, 0.16, bodyW * 0.82),
+        bumperMat,
+      );
+      bedFloor.position.set(-bodyLen * 0.25, 0.56 + bodyH - 0.06, 0);
+      group.add(bedFloor);
+      registerPart(parts, bedFloor, -1.2, 1.1, 0);
+
+      const cargoBox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.85, 0.5, 1.1),
+        makeArchitecturalMat(0xc59e72, 0.9, 0.02),
+      );
+      cargoBox.position.set(-bodyLen * 0.26, 0.56 + bodyH + 0.24, 0);
+      group.add(cargoBox);
+      registerPart(parts, cargoBox, -1.3, 2.0, 0);
+    } else if (isVan || isSuv) {
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(isVan ? 2.1 : 1.75, 0.18, 1.15), accentMat);
+      rack.position.set(isSuv ? -0.35 : -0.2, 0.56 + bodyH + cabinH + 0.18, 0);
+      group.add(rack);
+      registerPart(parts, rack, -0.2, 3.0, 0);
+    } else if (isPolice) {
+      const barBase = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 1.12), bumperMat);
+      barBase.position.set(cabinX, 0.56 + bodyH + cabinH + 0.14, 0);
+      group.add(barBase);
+      registerPart(parts, barBase, 0, 2.9, 0);
+
+      policeRed = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 0.16, 0.44),
+        makeArchitecturalMat(0xff3b47, 0.35, 0.05, 0xff1e33, 1.3),
+      );
+      policeRed.position.set(cabinX, 0.56 + bodyH + cabinH + 0.23, -0.3);
+      group.add(policeRed);
+      registerPart(parts, policeRed, 0, 3.25, -0.6);
+
+      policeBlue = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 0.16, 0.44),
+        makeArchitecturalMat(0x2896ff, 0.35, 0.05, 0x1a8cff, 1.3),
+      );
+      policeBlue.position.set(cabinX, 0.56 + bodyH + cabinH + 0.23, 0.3);
+      group.add(policeBlue);
+      registerPart(parts, policeBlue, 0, 3.25, 0.6);
+    }
   }
 
-  // 5. Headlights, Taillights & Volumetric Night Cones
+  // 4. Headlights, Taillights (brake-reactive!) & Night Volumetric Cones
   for (const side of [-1, 1]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.34), headlightMat);
-    hl.position.set(bodyLen / 2 + 0.04, 0.6 + bodyH * 0.46, side * (bodyW * 0.34));
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.32), headlightMat.clone());
+    hl.position.set(bodyLen / 2 + 0.04, 0.56 + bodyH * 0.45, side * (bodyW * 0.34));
     group.add(hl);
     headlightBulbs.push(hl);
-    registerPart(parts, hl, 1.7, 0.65, side * 0.55);
+    registerPart(parts, hl, 1.6, 0.6, side * 0.5);
 
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.36), taillightMat);
-    tl.position.set(-bodyLen / 2 - 0.04, 0.6 + bodyH * 0.48, side * (bodyW * 0.34));
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.34), taillightMat.clone());
+    tl.position.set(-bodyLen / 2 - 0.04, 0.56 + bodyH * 0.46, side * (bodyW * 0.34));
     group.add(tl);
-    registerPart(parts, tl, -1.7, 0.65, side * 0.55);
+    taillightBulbs.push(tl);
+    registerPart(parts, tl, -1.6, 0.6, side * 0.5);
 
-    const coneGeo = new THREE.ConeGeometry(0.95, 4.4, 16, 1, true);
+    const coneGeo = new THREE.ConeGeometry(0.9, 4.2, 16, 1, true);
     coneGeo.rotateZ(Math.PI / 2);
     const cone = new THREE.Mesh(coneGeo, coneMat);
-    cone.position.set(bodyLen / 2 + 2.2, 0.6 + bodyH * 0.35, side * (bodyW * 0.34));
+    cone.position.set(bodyLen / 2 + 2.1, 0.56 + bodyH * 0.34, side * (bodyW * 0.34));
     group.add(cone);
     headlightCones.push(cone);
   }
 
-  // 6. 4 Spinning 3D Wheels
-  const wheelRadius = isPickup ? 0.52 : isSport ? 0.44 : 0.46;
-  const wheelX = bodyLen * 0.31;
+  // 5. Spinning 3D Wheels with Cream Hubcaps
+  const wheelRadius = isTruck ? 0.52 : isPickup || isSuv ? 0.48 : 0.44;
   const wheelZ = bodyW * 0.49;
-  const wheelCoords: Array<[number, number]> = [
-    [wheelX, wheelZ],
-    [wheelX, -wheelZ],
-    [-wheelX, wheelZ],
-    [-wheelX, -wheelZ],
-  ];
-  for (const [wx, wz] of wheelCoords) {
-    const wMesh = buildWheelMesh(wheelRadius, 0.34);
-    wMesh.position.set(wx, wheelRadius, wz);
-    group.add(wMesh);
-    wheels.push(wMesh);
-    registerPart(parts, wMesh, wx > 0 ? 0.75 : -0.75, -0.35, wz > 0 ? 1.15 : -1.15);
+  const wheelXs = isTruck
+    ? [-bodyLen * 0.36, -bodyLen * 0.16, bodyLen * 0.34]
+    : [-bodyLen * 0.31, bodyLen * 0.31];
+
+  for (const wx of wheelXs) {
+    for (const wz of [wheelZ, -wheelZ]) {
+      const wMesh = buildWheelMesh(wheelRadius, 0.32);
+      wMesh.position.set(wx, wheelRadius, wz);
+      group.add(wMesh);
+      wheels.push(wMesh);
+      registerPart(parts, wMesh, wx > 0 ? 0.7 : -0.7, -0.35, wz > 0 ? 1.1 : -1.1);
+    }
   }
 
   return {
     group,
+    shadowGroup,
     parts,
-    carMeta: { wheels, headlightCones, headlightBulbs, policeRed, policeBlue },
+    carMeta: { wheels, headlightCones, headlightBulbs, taillightBulbs, policeRed, policeBlue },
   };
 }
 
@@ -356,128 +416,108 @@ function buildPerson3DRig(
   modelId: PersonModelId,
   primaryColor: string,
   accentColor: string,
-): { group: THREE.Group; parts: ExplodablePart[]; personMeta: PersonRigMeta } {
+): { group: THREE.Group; shadowGroup: THREE.Group; parts: ExplodablePart[]; personMeta: PersonRigMeta } {
   const group = new THREE.Group();
   const parts: ExplodablePart[] = [];
 
-  const primaryMat = makeStandardMat(primaryColor, 0.55, 0.12);
-  const accentMat = makeStandardMat(accentColor, 0.6, 0.14);
-  const skinMat = makeStandardMat(0xecc29c, 0.62, 0.05);
-  const darkMat = makeStandardMat(0x262a30, 0.5, 0.25);
+  const primaryMat = makeArchitecturalMat(primaryColor, 0.88, 0.03);
+  const accentMat = makeArchitecturalMat(accentColor, 0.9, 0.03);
+  const skinMat = makeArchitecturalMat(0xe7c2a2, 0.88, 0.02);
+  const darkMat = makeArchitecturalMat(0x36322e, 0.85, 0.05);
 
-  // Soft elliptical ground shadow
-  const shadowGeo = new THREE.CircleGeometry(0.82, 20);
-  shadowGeo.rotateX(-Math.PI / 2);
-  const shadow = new THREE.Mesh(
-    shadowGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0x120d08,
-      transparent: true,
-      opacity: 0.32,
-      depthWrite: false,
-    }),
-  );
-  shadow.position.set(0, 0.02, 0);
-  group.add(shadow);
+  const shadowGroup = buildDirectionalShadowMesh(1.4, 0.85);
+  group.add(shadowGroup);
 
   const bodyBob = new THREE.Group();
   group.add(bodyBob);
 
-  // Articulated Legs
   const leftLeg = new THREE.Group();
-  leftLeg.position.set(0, 1.05, -0.22);
-  const legMeshL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.02, 0.32), accentMat);
+  leftLeg.position.set(0, 1.05, -0.2);
+  const legMeshL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.0, 0.3), accentMat);
   legMeshL.position.set(0, -0.5, 0);
   leftLeg.add(legMeshL);
   bodyBob.add(leftLeg);
-  registerPart(parts, leftLeg, -0.25, -0.45, -0.65);
+  registerPart(parts, leftLeg, -0.25, -0.45, -0.6);
 
   const rightLeg = new THREE.Group();
-  rightLeg.position.set(0, 1.05, 0.22);
-  const legMeshR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.02, 0.32), accentMat);
+  rightLeg.position.set(0, 1.05, 0.2);
+  const legMeshR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.0, 0.3), accentMat);
   legMeshR.position.set(0, -0.5, 0);
   rightLeg.add(legMeshR);
   bodyBob.add(rightLeg);
-  registerPart(parts, rightLeg, 0.25, -0.45, 0.65);
+  registerPart(parts, rightLeg, 0.25, -0.45, 0.6);
 
-  // Torso
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.54, 1.05, 0.84), primaryMat);
-  torso.position.set(0, 1.56, 0);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.02, 0.8), primaryMat);
+  torso.position.set(0, 1.54, 0);
   bodyBob.add(torso);
-  registerPart(parts, torso, 0, 0.55, 0);
+  registerPart(parts, torso, 0, 0.5, 0);
 
-  // Articulated Arms
   const leftArm = new THREE.Group();
-  leftArm.position.set(0, 1.98, -0.54);
-  const armMeshL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.88, 0.26), primaryMat);
-  armMeshL.position.set(0, -0.38, 0);
+  leftArm.position.set(0, 1.94, -0.52);
+  const armMeshL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.84, 0.24), primaryMat);
+  armMeshL.position.set(0, -0.36, 0);
   leftArm.add(armMeshL);
   bodyBob.add(leftArm);
-  registerPart(parts, leftArm, 0, 0.8, -1.05);
+  registerPart(parts, leftArm, 0, 0.75, -1.0);
 
   const rightArm = new THREE.Group();
-  rightArm.position.set(0, 1.98, 0.54);
-  const armMeshR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.88, 0.26), primaryMat);
-  armMeshR.position.set(0, -0.38, 0);
+  rightArm.position.set(0, 1.94, 0.52);
+  const armMeshR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.84, 0.24), primaryMat);
+  armMeshR.position.set(0, -0.36, 0);
   rightArm.add(armMeshR);
 
-  // Suitcase on traveler's right hand
   if (modelId === 'traveler') {
     const suitcase = new THREE.Mesh(
-      new THREE.BoxGeometry(0.55, 0.45, 0.26),
-      makeStandardMat(0x9a643b, 0.5, 0.2),
+      new THREE.BoxGeometry(0.52, 0.44, 0.24),
+      makeArchitecturalMat(0x8f6449, 0.88, 0.04),
     );
-    suitcase.position.set(0.05, -0.88, 0.14);
+    suitcase.position.set(0.05, -0.86, 0.14);
     rightArm.add(suitcase);
   }
   bodyBob.add(rightArm);
-  registerPart(parts, rightArm, 0, 0.8, 1.05);
+  registerPart(parts, rightArm, 0, 0.75, 1.0);
 
-  // Head + Character Props
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 2.42, 0);
+  headGroup.position.set(0, 2.38, 0);
   const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.38, 16, 14),
+    new THREE.SphereGeometry(0.36, 16, 14),
     modelId === 'biker' ? primaryMat : skinMat,
   );
   headGroup.add(head);
 
   if (modelId === 'explorer') {
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.68, 0.08, 16), accentMat);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.66, 0.08, 16), accentMat);
     brim.position.set(0, 0.22, 0);
     headGroup.add(brim);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.28, 16), accentMat);
-    crown.position.set(0, 0.36, 0);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.39, 0.26, 16), accentMat);
+    crown.position.set(0, 0.35, 0);
     headGroup.add(crown);
   } else if (modelId === 'attendant') {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.4, 0.18, 14), primaryMat);
-    cap.position.set(0, 0.26, 0);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.38, 0.18, 14), makeArchitecturalMat(0xd57367, 0.88, 0.02));
+    cap.position.set(0, 0.25, 0);
     headGroup.add(cap);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.06, 0.54), darkMat);
-    visor.position.set(0.28, 0.18, 0);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.5), darkMat);
+    visor.position.set(0.26, 0.17, 0);
     headGroup.add(visor);
   } else if (modelId === 'biker') {
     const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.26, 0.22, 0.58),
-      makeStandardMat(0x00cae0, 0.12, 0.85),
+      new THREE.BoxGeometry(0.25, 0.2, 0.56),
+      makeArchitecturalMat(0x00cae0, 0.3, 0.3),
     );
-    visor.position.set(0.28, 0.04, 0);
+    visor.position.set(0.26, 0.04, 0);
     headGroup.add(visor);
   } else if (modelId === 'photographer') {
-    const cameraBody = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.28, 0.48), darkMat);
-    cameraBody.position.set(0.45, -0.58, 0);
+    const cameraBody = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.44), darkMat);
+    cameraBody.position.set(0.42, -0.56, 0);
     headGroup.add(cameraBody);
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.28, 12), accentMat);
-    lens.rotation.z = Math.PI / 2;
-    lens.position.set(0.68, -0.58, 0);
-    headGroup.add(lens);
   }
 
   bodyBob.add(headGroup);
-  registerPart(parts, headGroup, 0, 1.85, 0);
+  registerPart(parts, headGroup, 0, 1.8, 0);
 
   return {
     group,
+    shadowGroup,
     parts,
     personMeta: { leftLeg, rightLeg, leftArm, rightArm, bodyBob },
   };
@@ -497,13 +537,12 @@ function disposeObjectTree(obj: THREE.Object3D) {
   });
 }
 
-const PARTICLE_COUNT = 72;
+const PARTICLE_COUNT = 64;
 
 /**
- * Offscreen Three.js WebGL Studio Renderer.
- * Renders real 3D multi-part vehicles, articulated people, dynamic lighting, Anatomy Reveal
- * exploded parts & desert particles onto a transparent canvas composited cleanly into
- * `renderCompositeFrame` (so live preview AND WebM video export capture identical 3D frames).
+ * Offscreen Three.js WebGL Studio Renderer calibrated to match the exact orthographic
+ * isometric architectural style, lane scale, matte desert sunlight, and hard charcoal
+ * directional ground shadow of `public/scenes/desert-station.jpg`.
  */
 class ThreeStudioRenderer {
   private initialized = false;
@@ -540,33 +579,33 @@ class ThreeStudioRenderer {
         renderer.setPixelRatio(1);
         renderer.setClearColor(0x000000, 0);
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.08;
+        renderer.toneMappingExposure = 1.02;
 
         const scene = new THREE.Scene();
         const camera = new THREE.OrthographicCamera(-50, 50, 50, -50, -200, 200);
         camera.position.set(0, 0, 80);
         camera.lookAt(0, 0, 0);
 
-        const hemiLight = new THREE.HemisphereLight(0xfff6e5, 0x8d6e53, 1.35);
+        // Upper-left warm sunlit desert light matching the building & original sedan shading!
+        const hemiLight = new THREE.HemisphereLight(0xfef7ea, 0x998773, 1.45);
         scene.add(hemiLight);
 
-        const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.9);
-        sunLight.position.set(36, 48, 60);
+        const sunLight = new THREE.DirectionalLight(0xfff4e0, 1.75);
+        sunLight.position.set(-48, 52, 58); // Sun from upper-left!
         scene.add(sunLight);
 
-        const rimLight = new THREE.DirectionalLight(0x93d8ff, 0.65);
-        rimLight.position.set(-45, -20, 35);
+        const rimLight = new THREE.DirectionalLight(0xd8e8f2, 0.4);
+        rimLight.position.set(35, -18, 30);
         scene.add(rimLight);
 
-        // Pooled 3D atmospheric desert motes + kinetic dust
         const pGeo = new THREE.BufferGeometry();
         const pPos = new Float32Array(PARTICLE_COUNT * 3);
         pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
         const pMat = new THREE.PointsMaterial({
           color: 0xf7dfc0,
-          size: 2.8,
+          size: 2.2,
           transparent: true,
-          opacity: 0.55,
+          opacity: 0.42,
           depthWrite: false,
         });
         const particlesMesh = new THREE.Points(pGeo, pMat);
@@ -607,39 +646,39 @@ class ThreeStudioRenderer {
     const pMat = this.particlesMesh.material as THREE.PointsMaterial;
 
     if (lighting === 'sunset') {
-      this.hemiLight.color.setHex(0xffb47d);
-      this.hemiLight.groundColor.setHex(0x4b2a3c);
+      this.hemiLight.color.setHex(0xffbe8a);
+      this.hemiLight.groundColor.setHex(0x523142);
       this.hemiLight.intensity = 1.25;
-      this.sunLight.color.setHex(0xff8442);
-      this.sunLight.intensity = 2.25;
-      this.sunLight.position.set(-48, 22, 42);
+      this.sunLight.color.setHex(0xff8a4c);
+      this.sunLight.intensity = 2.05;
+      this.sunLight.position.set(-55, 24, 42);
       this.rimLight.color.setHex(0x8864ff);
-      this.rimLight.intensity = 0.85;
+      this.rimLight.intensity = 0.7;
       pMat.color.setHex(0xffc98b);
-      pMat.opacity = 0.62;
+      pMat.opacity = 0.52;
     } else if (lighting === 'night') {
       this.hemiLight.color.setHex(0x4b6ea8);
       this.hemiLight.groundColor.setHex(0x0b1020);
       this.hemiLight.intensity = 0.85;
       this.sunLight.color.setHex(0x8ab8ff);
-      this.sunLight.intensity = 0.95;
-      this.sunLight.position.set(18, 45, 55);
+      this.sunLight.intensity = 0.9;
+      this.sunLight.position.set(-22, 46, 54);
       this.rimLight.color.setHex(0x00cae0);
-      this.rimLight.intensity = 1.25;
+      this.rimLight.intensity = 1.15;
       pMat.color.setHex(0x7aeaff);
-      pMat.opacity = 0.5;
-    } else {
-      // noon crisp desert light
-      this.hemiLight.color.setHex(0xfff8eb);
-      this.hemiLight.groundColor.setHex(0xa88a68);
-      this.hemiLight.intensity = 1.4;
-      this.sunLight.color.setHex(0xfff1d6);
-      this.sunLight.intensity = 1.95;
-      this.sunLight.position.set(36, 48, 60);
-      this.rimLight.color.setHex(0xbbe4ff);
-      this.rimLight.intensity = 0.6;
-      pMat.color.setHex(0xf8e2c4);
       pMat.opacity = 0.45;
+    } else {
+      // Exact matte desert architectural daylight (upper-left sun matching desert-station.jpg!)
+      this.hemiLight.color.setHex(0xfef7ea);
+      this.hemiLight.groundColor.setHex(0x998773);
+      this.hemiLight.intensity = 1.48;
+      this.sunLight.color.setHex(0xfff4e0);
+      this.sunLight.intensity = 1.72;
+      this.sunLight.position.set(-48, 52, 58);
+      this.rimLight.color.setHex(0xd8e8f2);
+      this.rimLight.intensity = 0.38;
+      pMat.color.setHex(0xf8e2c4);
+      pMat.opacity = 0.36;
     }
   }
 
@@ -675,6 +714,7 @@ class ThreeStudioRenderer {
         root,
         tiltGroup,
         yawGroup,
+        shadowGroup: built.shadowGroup,
         parts: built.parts,
         carMeta: built.carMeta,
       };
@@ -690,6 +730,7 @@ class ThreeStudioRenderer {
         root,
         tiltGroup,
         yawGroup,
+        shadowGroup: built.shadowGroup,
         parts: built.parts,
         personMeta: built.personMeta,
       };
@@ -700,10 +741,6 @@ class ThreeStudioRenderer {
     return rig;
   }
 
-  /**
-   * Renders all visible 3D actors & particles into the internal WebGL canvas and composites
-   * it onto `targetCtx`. Returns `false` if WebGL is unavailable so caller falls back to 2D.
-   */
   public renderOntoCanvas(
     targetCtx: CanvasRenderingContext2D,
     w: number,
@@ -713,6 +750,7 @@ class ThreeStudioRenderer {
     config: StudioConfig,
     cameraTransform: StudioCameraTransform,
     explodeFactor: number,
+    aspectRatio: AspectRatioId = '3:4',
   ): boolean {
     if (!this.ensureInit(w, h) || !this.renderer || !this.scene || !this.camera) {
       return false;
@@ -723,7 +761,6 @@ class ThreeStudioRenderer {
     const aspect = Math.max(0.25, w / Math.max(1, h));
     const activeIds = new Set(actors.map((a) => a.id));
 
-    // Prune rigs for deleted actors cleanly
     for (const [id, rig] of this.rigs.entries()) {
       if (!activeIds.has(id)) {
         this.scene.remove(rig.root);
@@ -732,46 +769,66 @@ class ThreeStudioRenderer {
       }
     }
 
-    // Track moving cars for kinetic 3D desert dust particles
+    // Evaluate poses & traffic spacing map first
+    const evaluated = actors.map((actor) => ({
+      actor,
+      pose: evaluateActorAtTime(actor, time, config.motionEase, aspectRatio),
+    }));
+    const yieldMap = computeTrafficYieldMap(
+      evaluated
+        .filter((e) => e.pose.visible)
+        .map((e) => ({
+          actor: e.actor,
+          x: e.pose.x,
+          y: e.pose.y,
+          angleDeg: e.pose.angleDeg,
+          isMoving: e.pose.isMoving,
+        })),
+    );
+
     const dustSources: Array<{ x: number; y: number; angleRad: number; speedNorm: number }> = [];
 
-    for (const actor of actors) {
+    for (const { actor, pose } of evaluated) {
       const rig = this.getOrBuildRig(actor);
-      const pose = evaluateActorAtTime(actor, time, config.motionEase);
       rig.root.visible = pose.visible;
       if (!pose.visible) continue;
 
-      // Exact 1:1 orthographic mapping to scene coordinates (0..100%)
       const worldX = pose.x - 50;
       const worldY = -(pose.y - 50) / aspect;
-      // Depth layering by screen Y so foreground actors cleanly occlude background actors
       const depthZ = (pose.y - 50) * 0.28;
       rig.root.position.set(worldX, worldY, depthZ);
 
-      // Depth-aware natural desert perspective scale (slightly larger nearer the bottom)
-      const depthPerspective = 0.8 + (pose.y / 100) * 0.36;
-      const baseUnit = actor.kind === 'car' ? 2.55 : 2.1;
+      // Calibrated to exact single-lane scale of the original static desert sedan (~7.4% width)!
+      const depthPerspective = 0.92 + (pose.y / 100) * 0.16;
+      const baseUnit = actor.kind === 'car' ? 1.72 : 1.48;
       const s = baseUnit * actor.scale * depthPerspective;
       rig.root.scale.set(s, s, s);
 
-      // Isometric elevation tilt + orbital pitch/yaw from GSAP camera rig
-      const pitchRad = ((38 + cameraTransform.orbitPitchDeg) * Math.PI) / 180;
+      // Exact ~35.26° isometric orthographic elevation matching the gas station artwork!
+      const pitchRad = ((35.5 + cameraTransform.orbitPitchDeg) * Math.PI) / 180;
       rig.tiltGroup.rotation.set(pitchRad, 0, 0);
-      const yawRad = ((-pose.angleDeg + cameraTransform.orbitYawDeg) * Math.PI) / 180;
+
+      // Map screen-space road angle smoothly into 3D ground yaw so wheels track the road line!
+      const screenRad = (pose.angleDeg * Math.PI) / 180;
+      const groundYawRad = Math.atan2(Math.sin(screenRad) / Math.sin(pitchRad), Math.cos(screenRad));
+      const yawRad = -groundYawRad + (cameraTransform.orbitYawDeg * Math.PI) / 180;
       rig.yawGroup.rotation.set(0, yawRad, 0);
 
-      // Apply Anatomy Reveal exploded part offsets cleanly
       for (const p of rig.parts) {
         p.object.position.copy(p.restPos).addScaledVector(p.explodeOffset, explodeFactor);
       }
 
-      // Animate Car 3D Wheels, Night Headlights & Police Strobe Lightbar
+      const traffic = yieldMap.get(actor.id);
+      const isBraking = pose.isBraking || Boolean(traffic?.isYielding);
+
       if (rig.carMeta) {
-        const wheelSpin = -pose.travelDist * 0.42;
+        // True wheel spin proportional to travel distance
+        const wheelSpin = -pose.travelDist * 0.55;
         for (const wheel of rig.carMeta.wheels) {
           wheel.rotation.z = wheelSpin;
         }
-        const nightIntensity = config.lighting === 'night' ? 0.34 : config.lighting === 'sunset' ? 0.14 : 0;
+        const nightIntensity =
+          config.lighting === 'night' ? 0.34 : config.lighting === 'sunset' ? 0.12 : 0;
         for (const cone of rig.carMeta.headlightCones) {
           const mat = cone.material as THREE.MeshBasicMaterial;
           mat.opacity = nightIntensity;
@@ -779,15 +836,19 @@ class ThreeStudioRenderer {
         }
         for (const bulb of rig.carMeta.headlightBulbs) {
           const mat = bulb.material as THREE.MeshStandardMaterial;
-          mat.emissiveIntensity = config.lighting === 'night' ? 2.4 : 0.7;
+          mat.emissiveIntensity = config.lighting === 'night' ? 2.2 : 0.45;
+        }
+        for (const tBulb of rig.carMeta.taillightBulbs) {
+          const mat = tBulb.material as THREE.MeshStandardMaterial;
+          mat.emissiveIntensity = isBraking ? 2.6 : 0.25;
         }
         if (rig.carMeta.policeRed && rig.carMeta.policeBlue) {
-          const flash = Math.floor(time * 7) % 2 === 0;
-          (rig.carMeta.policeRed.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 3.0 : 0.25;
-          (rig.carMeta.policeBlue.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 0.25 : 3.0;
+          const flash = Math.floor(time * 6) % 2 === 0;
+          (rig.carMeta.policeRed.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 2.8 : 0.2;
+          (rig.carMeta.policeBlue.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 0.2 : 2.8;
         }
 
-        if (pose.isMoving) {
+        if (pose.isMoving && pose.speedNorm > 0.35) {
           dustSources.push({
             x: worldX,
             y: worldY,
@@ -797,18 +858,18 @@ class ThreeStudioRenderer {
         }
       }
 
-      // Animate Articulated 3D Person Walking Limbs
       if (rig.personMeta) {
-        const swing = pose.isMoving ? Math.sin(pose.walkPhase * 1.4) * 0.65 : 0;
+        const swing = pose.isMoving ? Math.sin(pose.walkPhase * 1.1) * 0.52 : 0;
         rig.personMeta.leftLeg.rotation.z = swing;
         rig.personMeta.rightLeg.rotation.z = -swing;
-        rig.personMeta.leftArm.rotation.z = -swing * 0.75;
-        rig.personMeta.rightArm.rotation.z = swing * 0.75;
-        rig.personMeta.bodyBob.position.y = pose.isMoving ? Math.abs(Math.sin(pose.walkPhase * 1.4)) * 0.14 : 0;
+        rig.personMeta.leftArm.rotation.z = -swing * 0.65;
+        rig.personMeta.rightArm.rotation.z = swing * 0.65;
+        rig.personMeta.bodyBob.position.y = pose.isMoving
+          ? Math.abs(Math.sin(pose.walkPhase * 1.1)) * 0.08
+          : 0;
       }
     }
 
-    // Update 3D ambient desert motes + moving vehicle dust trails
     if (this.particlesMesh && this.particlePositions) {
       this.particlesMesh.visible = config.particles;
       if (config.particles) {
@@ -816,19 +877,18 @@ class ThreeStudioRenderer {
         const halfH = 50 / aspect;
         for (let i = 0; i < PARTICLE_COUNT; i++) {
           const idx = i * 3;
-          if (dustSources.length > 0 && i < 28) {
+          if (dustSources.length > 0 && i < 20) {
             const src = dustSources[i % dustSources.length];
-            const life = ((time * 2.1 + i * 0.23) % 1);
-            const backDist = 3.5 + life * 11 * Math.max(0.4, src.speedNorm);
-            const jitter = Math.sin(i * 12.7 + time * 4) * 1.4 * life;
+            const life = (time * 1.5 + i * 0.27) % 1;
+            const backDist = 2.6 + life * 7.5 * Math.max(0.35, src.speedNorm);
+            const jitter = Math.sin(i * 12.7 + time * 3.5) * 0.9 * life;
             arr[idx] = src.x - Math.cos(src.angleRad) * backDist + jitter;
-            arr[idx + 1] = src.y + Math.sin(src.angleRad) * backDist * 0.55 + life * 1.8;
-            arr[idx + 2] = 6 + life * 4;
+            arr[idx + 1] = src.y + Math.sin(src.angleRad) * backDist * 0.55 + life * 1.1;
+            arr[idx + 2] = 6 + life * 3;
           } else {
-            // Ambient sunlit desert dust motes drifting lazily across the frame
             const seed = i * 19.37;
-            const px = ((((Math.sin(seed) * 0.5 + 0.5) * 100 + time * (1.8 + (i % 5) * 0.45)) % 106) - 53);
-            const py = Math.cos(seed * 1.3 + time * 0.35) * (halfH * 0.86);
+            const px = ((((Math.sin(seed) * 0.5 + 0.5) * 100 + time * (1.2 + (i % 5) * 0.32)) % 106) - 53);
+            const py = Math.cos(seed * 1.3 + time * 0.28) * (halfH * 0.86);
             arr[idx] = px;
             arr[idx + 1] = py;
             arr[idx + 2] = 22;
