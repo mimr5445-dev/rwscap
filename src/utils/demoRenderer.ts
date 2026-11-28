@@ -21,8 +21,10 @@ import {
 import {
   ActorRenderOptions,
   drawRoadPhysicsGuides,
+  renderPropActors2D,
   renderSceneActors,
 } from './actorRenderer';
+import { detectSceneBackdropId } from './sceneCatalog';
 import {
   DESERT_STATION_CLEAN_SCENE_URL,
   DESERT_STATION_SCENE_URL,
@@ -774,14 +776,22 @@ export function renderCompositeFrame(
     ctx.fillRect(0, 0, w, h);
   }
 
-  // 4.5. Interactive Studio Scene Actors (Real Three.js 3D WebGL Engine with seamless 2D isometric fallback)
+  // 4.5. Interactive Studio Scene Actors (Real Three.js 3D WebGL Engine with seamless 2D isometric fallback + PNG props)
+  const activeSceneId = detectSceneBackdropId(active?.clip.srcUrl);
   if (studioActors.length > 0) {
     if (actorOptions?.showGuides && studioConfig.enforceRoadPhysics !== false) {
-      drawRoadPhysicsGuides(ctx, w, h);
+      drawRoadPhysicsGuides(ctx, w, h, activeSceneId);
     }
 
     let rendered3D = false;
     if (studioConfig.engine === '3d') {
+      // Composite transparent-PNG architectural buildings & street props underneath/with 3D actors
+      renderPropActors2D(ctx, w, h, studioActors, currentTime, {
+        ...actorOptions,
+        motionEase: studioConfig.motionEase,
+        aspectRatio: state.aspectRatio,
+        sceneId: activeSceneId,
+      });
       rendered3D = threeStudioRenderer.renderOntoCanvas(
         ctx,
         w,
@@ -814,6 +824,7 @@ export function renderCompositeFrame(
         motionEase: studioConfig.motionEase,
         aspectRatio: state.aspectRatio,
         showRoadGuides: false, // already rendered above when showGuides is true
+        sceneId: activeSceneId,
       });
     }
   }

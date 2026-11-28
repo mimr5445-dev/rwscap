@@ -4,10 +4,107 @@ import {
   CarModelId,
   PersonModelId,
   SceneActor,
+  SceneBackdropId,
   StudioEaseId,
 } from '../types/editor';
-import { computeTrafficYieldMap, getHighwayCurbs, STATION_APRON_POLYGON } from './roadPhysics';
+import {
+  computeTrafficYieldMap,
+  CONVOY_LANE_INTERCEPTS,
+  CONVOY_ROAD_SLOPE,
+  getChapelRoadAY,
+  getChapelRoadBY,
+  getHighwayCurbs,
+  getNightFarmRoadCenterY,
+  STATION_APRON_POLYGON,
+} from './roadPhysics';
 import { evaluateActorAtTime, getVaultEntry } from './sceneActors';
+
+// Cached transparent PNG image loader for placed isometric buildings & street props
+const propImageCache = new Map<string, HTMLImageElement>();
+
+export function getOrLoadPropSprite(spriteUrl?: string): HTMLImageElement | null {
+  if (!spriteUrl || typeof Image === 'undefined') return null;
+  let img = propImageCache.get(spriteUrl);
+  if (!img) {
+    img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = spriteUrl;
+    propImageCache.set(spriteUrl, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+export function drawPropSpriteActor(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  unit: number,
+  actor: SceneActor,
+) {
+  const img = getOrLoadPropSprite(actor.spriteUrl);
+  if (img) {
+    // Scale proportionally to natural pixel size (houses ~110px wide, lamps/trees ~42px wide at 600px ref)
+    const drawW = img.naturalWidth * 0.72 * unit;
+    const drawH = img.naturalHeight * 0.72 * unit;
+    ctx.save();
+    ctx.drawImage(img, cx - drawW / 2, cy - drawH * 0.78, drawW, drawH);
+    ctx.restore();
+    return;
+  }
+
+  // Fallback architectural block while PNG is loading
+  const w = 40 * unit;
+  const h = 34 * unit;
+  ctx.save();
+  ctx.fillStyle = actor.primaryColor || '#34353C';
+  ctx.strokeStyle = actor.accentColor || '#FFFFFF';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(cx - w / 2, cy - h, w, h, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Renders ONLY placed building/prop actors on Canvas 2D (used alongside 3D Three.js mode!) */
+export function renderPropActors2D(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  actors: SceneActor[],
+  currentTime: number,
+  options?: ActorRenderOptions,
+) {
+  const props = actors.filter((a) => a.kind === 'prop');
+  if (props.length === 0) return;
+
+  const showGuides = Boolean(options?.showGuides);
+  const selectedId = options?.selectedActorId ?? null;
+  const aspectRatio = options?.aspectRatio ?? '3:4';
+
+  const evaluated = props
+    .map((actor) => ({
+      actor,
+      pose: evaluateActorAtTime(actor, currentTime, options?.motionEase, aspectRatio),
+    }))
+    .filter((entry) => entry.pose.visible)
+    .sort((a, b) => a.pose.y - b.pose.y);
+
+  for (const { actor, pose } of evaluated) {
+    const cx = (pose.x / 100) * w;
+    const cy = (pose.y / 100) * h;
+    const isSelected = showGuides && actor.id === selectedId;
+    const unit = (Math.min(w, h) / 600) * actor.scale;
+
+    if (isSelected) {
+      drawSelectionRing(ctx, cx, cy, 30 * unit, currentTime);
+    }
+    drawPropSpriteActor(ctx, cx, cy, unit, actor);
+    if (isSelected) {
+      drawActorBadge(ctx, cx, cy - 42 * unit, actor.name, w / 600);
+    }
+  }
+}
 
 export interface ActorRenderOptions {
   /** Show interactive motion path guides & selection halos (false during final video export) */
@@ -21,6 +118,8 @@ export interface ActorRenderOptions {
   aspectRatio?: AspectRatioId;
   /** Draw subtle road lane & curb boundary indicators in edit preview */
   showRoadGuides?: boolean;
+  /** Active scene backdrop id for multi-scene road guide alignment */
+  sceneId?: SceneBackdropId;
 }
 
 /** Shifts a hex color's luminance cleanly for matte architectural isometric 3-face shading */
@@ -253,18 +352,62 @@ export function drawRoadPhysicsGuides(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
+  sceneId: SceneBackdropId = 'desert-station',
 ) {
   ctx.save();
-  // Highway centerline dashed guide
   ctx.strokeStyle = 'rgba(0, 202, 224, 0.28)';
   ctx.lineWidth = 1.25 * (w / 600);
   ctx.setLineDash([7 * (w / 600), 7 * (w / 600)]);
+
+  if (sceneId === 'night-farm') {
+    ctx.beginPath();
+    ctx.moveTo(0.04 * w, getNightFarmRoadCenterY(4) * 0.01 * h);
+    ctx.lineTo(0.96 * w, getNightFarmRoadCenterY(96) * 0.01 * h);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (sceneId === 'country-chapel') {
+    ctx.beginPath();
+    ctx.moveTo(0.04 * w, getChapelRoadAY(4) * 0.01 * h);
+    ctx.lineTo(0.96 * w, getChapelRoadAY(96) * 0.01 * h);
+    ctx.moveTo(0.16 * w, getChapelRoadBY(16) * 0.01 * h);
+    ctx.lineTo(0.96 * w, getChapelRoadBY(96) * 0.01 * h);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (sceneId === 'smart-campus-3d') {
+    ctx.beginPath();
+    ctx.moveTo(0.18 * w, (85.2 - 0.19 * 18) * 0.01 * h);
+    ctx.lineTo(0.88 * w, (85.2 - 0.19 * 88) * 0.01 * h);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (sceneId === 'highway-convoy') {
+    ctx.beginPath();
+    for (const b of CONVOY_LANE_INTERCEPTS) {
+      const y1 = b + CONVOY_ROAD_SLOPE * 6;
+      const y2 = b + CONVOY_ROAD_SLOPE * 94;
+      ctx.moveTo(0.06 * w, y1 * 0.01 * h);
+      ctx.lineTo(0.94 * w, y2 * 0.01 * h);
+    }
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // Default: Desert Station highway & curved apron
   ctx.beginPath();
   ctx.moveTo(0.03 * w, (getHighwayCurbs(3).laneSeY + getHighwayCurbs(3).laneNwY) * 0.5 * 0.01 * h);
   ctx.lineTo(0.97 * w, (getHighwayCurbs(97).laneSeY + getHighwayCurbs(97).laneNwY) * 0.5 * 0.01 * h);
   ctx.stroke();
 
-  // Lower & Upper curb keep-out border highlight
+  // Lower curb keep-out border highlight
   ctx.setLineDash([]);
   ctx.strokeStyle = 'rgba(255, 196, 102, 0.22)';
   ctx.lineWidth = 1.1 * (w / 600);
@@ -288,8 +431,7 @@ export function drawRoadPhysicsGuides(
 }
 
 /**
- * Renders all Scene Studio actors (cars & characters) sorted naturally by Y-depth
- * in true orthographic isometric illustration style matching `public/scenes/desert-station.jpg`.
+ * Renders all Scene Studio actors (cars, characters & placed isometric props) sorted naturally by Y-depth.
  */
 export function renderSceneActors(
   ctx: CanvasRenderingContext2D,
@@ -306,7 +448,7 @@ export function renderSceneActors(
   const aspectRatio = options?.aspectRatio ?? '3:4';
 
   if (showGuides && options?.showRoadGuides) {
-    drawRoadPhysicsGuides(ctx, w, h);
+    drawRoadPhysicsGuides(ctx, w, h, options?.sceneId ?? 'desert-station');
   }
 
   // 1. Draw motion path trajectories first (underneath actors) in editor preview mode
@@ -366,10 +508,18 @@ export function renderSceneActors(
     const isBraking = pose.isBraking || Boolean(traffic?.isYielding);
 
     if (isSelected) {
-      drawSelectionRing(ctx, cx, cy, actor.kind === 'car' ? 24 * unit : 13 * unit, currentTime);
+      drawSelectionRing(
+        ctx,
+        cx,
+        cy,
+        actor.kind === 'car' ? 24 * unit : actor.kind === 'prop' ? 30 * unit : 13 * unit,
+        currentTime,
+      );
     }
 
-    if (actor.kind === 'car') {
+    if (actor.kind === 'prop') {
+      drawPropSpriteActor(ctx, cx, cy, unit, actor);
+    } else if (actor.kind === 'car') {
       drawIsometricArchitecturalCar(
         ctx,
         cx,
@@ -400,7 +550,13 @@ export function renderSceneActors(
     }
 
     if (isSelected) {
-      drawActorBadge(ctx, cx, cy - (actor.kind === 'car' ? 22 : 28) * unit, actor.name, w / 600);
+      drawActorBadge(
+        ctx,
+        cx,
+        cy - (actor.kind === 'car' ? 22 : actor.kind === 'prop' ? 42 : 28) * unit,
+        actor.name,
+        w / 600,
+      );
     }
   }
 }

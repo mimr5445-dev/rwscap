@@ -27,12 +27,74 @@
       "license": "Derived in-workspace from user-supplied desert-station.jpg"
     },
     {
+      "assetId": "backdrop_night_farm_03",
+      "type": "scene_backdrop_image",
+      "name": "مزرعة الليل الإيزومترية",
+      "path": "/scenes/night-farm.jpg",
+      "format": "JPEG",
+      "dimensions": { "width": 736, "height": 981, "aspectRatio": "3:4" },
+      "fileSizeBytes": 35885,
+      "suitableFor": "المشاهد الليلية، سيارات بمصابيح أمامية متوهجة على الطريق الريفي وممر المزرعة",
+      "license": "User-supplied workspace asset"
+    },
+    {
+      "assetId": "backdrop_country_chapel_04",
+      "type": "scene_backdrop_image",
+      "name": "تقاطع الكنيسة والسهول الريفية",
+      "path": "/scenes/country-chapel.jpg",
+      "format": "JPEG",
+      "dimensions": { "width": 736, "height": 981, "aspectRatio": "3:4" },
+      "fileSizeBytes": 66785,
+      "suitableFor": "تقاطع طرق 4 اتجاهات، قصص السفر النهارية وساحة وقوف جانبية",
+      "license": "User-supplied workspace asset"
+    },
+    {
+      "assetId": "backdrop_smart_campus_3d_05",
+      "type": "scene_backdrop_image",
+      "name": "المجمّع الذكي 3D HUD (Digital Twin)",
+      "path": "/scenes/smart-campus-3d.jpg",
+      "format": "JPEG",
+      "dimensions": { "width": 736, "height": 552, "aspectRatio": "4:3" },
+      "fileSizeBytes": 45421,
+      "suitableFor": "عروض المباني الذكية والتوأم الرقمي بأسلوب Cyber HUD ثلاثي الأبعاد",
+      "license": "User-supplied workspace asset"
+    },
+    {
+      "assetId": "backdrop_highway_convoy_06",
+      "type": "scene_backdrop_image",
+      "name": "موكب الطريق السريع التكتيكي الإيزومتري",
+      "path": "/scenes/highway-convoy.jpg",
+      "format": "JPEG",
+      "dimensions": { "width": 736, "height": 521, "aspectRatio": "4:3" },
+      "fileSizeBytes": 47709,
+      "suitableFor": "مشاهد الموكب التكتيكي وحركة المسارات المتعددة المتوازية",
+      "license": "User-supplied workspace asset"
+    },
+    {
+      "assetId": "isometric_dark_buildings_kit",
+      "type": "isometric_prop_pack_png",
+      "name": "حزمة المباني والعناصر الإيزومترية الداكنة (7 قطع PNG شفافة)",
+      "path": "/assets/isometric-buildings-kit.jpg",
+      "extractedProps": [
+        "/assets/props/house-dark.png",
+        "/assets/props/townhouse-dark.png",
+        "/assets/props/villa-dark.png",
+        "/assets/props/street-lamp.png",
+        "/assets/props/iso-tree.png",
+        "/assets/props/park-bench.png",
+        "/assets/props/trash-bin.png"
+      ],
+      "format": "JPEG + 7 RGBA PNG cutouts",
+      "suitableFor": "بناء الأحياء الليلية ووضع المباني وأعمدة الإنارة والأشجار والمقاعد فوق أي مشهد",
+      "license": "User-supplied workspace asset"
+    },
+    {
       "assetId": "vehicles_people_library_file",
       "type": "modular_asset_library_json",
-      "name": "ملف مكتبة الآليات والأشخاص والأصوات المرافقة",
+      "name": "ملف مكتبة الآليات والأشخاص والمباني والأصوات المرافقة",
       "path": "/manifest/vehicles-people-library.json",
       "format": "JSON",
-      "suitableFor": "إنشاء وحذف وتصدير واستيراد الآليات (8 أشكال متطابقة مع أسلوب الصورة) والأشخاص (6) و12 صوت آليات مرافق",
+      "suitableFor": "إنشاء وحذف وتصدير واستيراد الآليات (11) والأشخاص (7) والمباني/العناصر (7) و12 صوت آليات مرافق",
       "license": "Project internal asset catalog"
     },
     {

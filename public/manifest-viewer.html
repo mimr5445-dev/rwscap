@@ -179,18 +179,21 @@
             </section>
 
             <section>
-              <h2>ملف الآليات والأشخاص والأصوات المرفقة (vehicles-people-library.json — ${(vpLib.vehicles || []).length} آليات · ${(vpLib.people || []).length} أشخاص)</h2>
+              <h2>ملف الآليات والأشخاص والمباني والأصوات المرفقة (vehicles-people-library.json — ${(vpLib.vehicles || []).length} آليات · ${(vpLib.people || []).length} أشخاص · ${(vpLib.props || []).length} مباني وعناصر)</h2>
               <div style="overflow-x:auto">
                 <table>
-                  <thead><tr><th>الأصل</th><th>النوع</th><th>اللون</th><th>السرعة الطبيعية</th><th>الصوت المرافق</th></tr></thead>
+                  <thead><tr><th>الأصل</th><th>النوع</th><th>المعاينة / اللون</th><th>السرعة الطبيعية</th><th>الصوت المرافق</th></tr></thead>
                   <tbody>
-                    ${[...(vpLib.vehicles || []), ...(vpLib.people || [])].map((item) => {
+                    ${[...(vpLib.vehicles || []), ...(vpLib.people || []), ...(vpLib.props || [])].map((item) => {
                       const sp = soundById[item.soundId] || { name: item.soundId };
+                      const visual = item.spriteUrl
+                        ? `<img src="${esc(item.spriteUrl)}" alt="${esc(item.name)}" style="height:34px;vertical-align:middle;background:#16181c;border-radius:6px;padding:2px" />`
+                        : `<span class="swatch" style="background:${esc(item.primaryColor)}"></span><code>${esc(item.primaryColor)}</code>`;
                       return `
                         <tr>
                           <td><strong>${esc(item.name)}</strong><div class="muted">${esc(item.subtitle)}</div></td>
                           <td><code>${esc(item.kind)} · ${esc(item.modelId)}</code></td>
-                          <td><span class="swatch" style="background:${esc(item.primaryColor)}"></span><code>${esc(item.primaryColor)}</code></td>
+                          <td>${visual}</td>
                           <td><code>${esc(item.defaultSpeed)} %/s</code></td>
                           <td>🔊 ${esc(sp.name)} <span class="muted">(${esc(item.soundId)})</span></td>
                         </tr>

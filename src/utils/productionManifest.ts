@@ -22,6 +22,7 @@ import {
   recordActorKeyframe,
 } from './sceneActors';
 import { getHighwayCurbs, isPointOnDrivableRoad } from './roadPhysics';
+import { detectSceneBackdropId } from './sceneCatalog';
 import { clamp } from './time';
 
 export type ProductionTemplateId =
@@ -635,10 +636,11 @@ export function runVideoDirectorAudit(
     }
   }
 
-  // Check Desert Station road/curb discipline & natural speed compliance
+  // Check active scene road/curb discipline & natural speed compliance
+  const auditSceneId = detectSceneBackdropId(clips[0]?.srcUrl);
   for (const actor of actors) {
     if (actor.kind === 'car') {
-      const offRoadKf = actor.keyframes.find((kf) => !isPointOnDrivableRoad(kf.x, kf.y));
+      const offRoadKf = actor.keyframes.find((kf) => !isPointOnDrivableRoad(kf.x, kf.y, auditSceneId));
       if (offRoadKf) {
         findings.push({
           id: `high-actor-curb-${actor.id}`,

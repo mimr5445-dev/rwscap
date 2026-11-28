@@ -169,7 +169,10 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     for (const ov of state.overlays) {
       if (ov.srcUrl) ensureImage(ov.srcUrl);
     }
-  }, [state.clips, state.overlays, mediaCache]);
+    for (const a of state.sceneActors ?? []) {
+      if (a.spriteUrl) ensureImage(a.spriteUrl);
+    }
+  }, [state.clips, state.overlays, state.sceneActors, mediaCache]);
 
   // Keep uploaded video audio in sync with play/pause and mutedMain
   useEffect(() => {

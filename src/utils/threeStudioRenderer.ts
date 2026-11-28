@@ -759,7 +759,9 @@ class ThreeStudioRenderer {
     this.applyLighting(config.lighting);
 
     const aspect = Math.max(0.25, w / Math.max(1, h));
-    const activeIds = new Set(actors.map((a) => a.id));
+    // Skip transparent-PNG architectural props in Three.js (rendered crisply on Canvas 2D)
+    const threeActors = actors.filter((a) => a.kind !== 'prop');
+    const activeIds = new Set(threeActors.map((a) => a.id));
 
     for (const [id, rig] of this.rigs.entries()) {
       if (!activeIds.has(id)) {
@@ -770,7 +772,7 @@ class ThreeStudioRenderer {
     }
 
     // Evaluate poses & traffic spacing map first
-    const evaluated = actors.map((actor) => ({
+    const evaluated = threeActors.map((actor) => ({
       actor,
       pose: evaluateActorAtTime(actor, time, config.motionEase, aspectRatio),
     }));
