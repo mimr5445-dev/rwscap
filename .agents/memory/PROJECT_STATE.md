@@ -6,8 +6,13 @@
 ## حقائق المشروع المؤكدة (Verified Facts)
 
 - **المنتج**: `RWSCap` — محرر فيديو عربي احترافي متجاوب للهواتف بواجهة CapCut المظلمة (React 19 + TypeScript 5.7 + Vite 6 + Tailwind CSS v4).
-- **الفرع النشط**: `arena/316aab97-rwscap` · بعد دمج PRs #1–#7 في `main`.
+- **الفرع النشط**: `arena/316aab97-rwscap` · بعد دمج PRs #1–#8 في `main`.
 - **خادم التطوير**: `npm run dev` يعمل على `0.0.0.0:5173` مع `server.allowedHosts: true` في `vite.config.ts` لدعم المعاينة المباشرة.
+- **محرك الحركة الطبيعية وإصلاح التشوهات (Motion Kinematics & Isometric/3D Projection v4)**:
+  - `src/utils/sceneActors.ts`: استبدال الاستيفاء الخطي المضلّع بمنحنيات **Centripetal Catmull-Rom** (`alpha = 0.5`) مع استيفاء زمني أحادي الرتابة **$C^1$ Fritsch-Carlson Monotone Cubic Hermite** وتوجيه مماسي حقيقي (`atan2(dy/ds, dx/ds)`) يضمن انعدام الانحراف الجانبي (crab-walking) وانعدام القفزات المفاجئة للزوايا عند التوقف والانطلاق، ومزامنة خطوات المشاة (`walkPhase = movedDist * 2.4`)، وتصدير `sampleActorSmoothPath` لرسم المسار المنحني الفعلي.
+  - `src/utils/threeStudioRenderer.ts`: فصل `shadowPivot` في فضاء الشمس العالمي الثابت (`tiltGroup`) بحيث لا يدور ظل الشمس مع دوران المركبة أبداً، ترقية مقصورة المركبات 3D بزجاج أمامي وخلفي مائل حقيقي (`ExtrudeGeometry`) وعجلات ملساء متزامنة الدوران مع المسافة، حصر دوران `orbitYawDeg` بوضع التفكيك 3D لمنع انزلاق السيارات عرضياً عن الطرق المسطحة، وتنعيم غبار الطريق الخلفي.
+  - `src/utils/actorRenderer.ts`: معايرة الإسقاط الإيزومتري 2D المتعامد بدقة `35.5°` (`sinIso ≈ 0.581, cosIso ≈ 0.814`) مع إزالة التمدد الرأسي `cos(pitch)`، فرز الأوجه المرئية بمتجه الكاميرا الحقيقي وترتيب Painter الخلفي-الأمامي لـ `drawIsoBox` ولأقسام `truck`/`pickup` لمنع تداخل الأوجه المعكوسة أثناء الدوران، ومواءمة زاوية إهليلج العجلات مع اتجاه المركبة.
+  - `src/utils/projectStorage.ts` (`rwscap-project-v4`) + `src/App.tsx` + `src/utils/studioEngine.ts` + `src/utils/productionManifest.ts`: تحديث المسارات الافتراضية والسيناريوهات والقوالب بمسار دخول/خروج مقوّس طبيعي لمحطة الصحراء وتقاطع الكنيسة مع صفر تجاوز للرصيف أو المضخات.
 - **مكتبة المشاهد (5 خلفيات) + الآليات والأشخاص والمباني + فيزياء الطريق والرصيف**:
   - `src/utils/sceneCatalog.ts` + `public/scenes/{desert-station,desert-station-clean,night-farm,country-chapel,smart-campus-3d,highway-convoy}.jpg`: معرض 5 مشاهد استوديو جاهزة (`محطة وقود الصحراء`, `مزرعة الليل الإيزومترية`, `تقاطع الكنيسة والسهول`, `المجمّع الذكي 3D HUD`, `موكب الطريق السريع التكتيكي`) مع معايرة مسارات وطرق مستقلة لكل مشهد وتبديل تلقائي لنسبة العرض والإضاءة والأسلوب.
   - `public/assets/isometric-buildings-kit.jpg` + `public/assets/props/{house-dark,townhouse-dark,villa-dark,street-lamp,iso-tree,park-bench,trash-bin}.png`: 7 أصول مباني وعناصر إيزومترية داكنة مستخرجة بخلفية شفافة RGBA PNG قابلة للوضع والتحجيم والتوقيت فوق أي مشهد.
@@ -36,7 +41,7 @@
   - `.agents/skills/ai-motion-production-architect/SKILL.md`: المهارة الكاملة مسجّلة في `.agents/skills/registry.json` (**127 مهارة** عبر 9 حزم) وموجّهة في `AGENTS.md`.
   - `public/manifest/{video-manifest,assets-catalog,templates-catalog,review-log}.json` + `public/manifest-viewer.html`: بنية Video Manifest معيارية مفصولة عن البيانات مع عارض HTML تفاعلي (`/manifest-viewer.html`).
   - `src/utils/productionManifest.ts`: المشهد المرجعي الكامل (`desert-station-reference`) + 3 قوالب قابلة لإعادة الاستخدام بفصل المحتوى عن الحركة + مدقق **Video Director QA** الآلي (`runVideoDirectorAudit`) الملتزم بحالات `PASS / FAIL / NOT_TESTED / NOT_APPLICABLE` مدمج في تبويب «قوالب/QA» داخل `StudioPanel.tsx`.
-- **الاختبارات والتحقق**: Vitest مُعدّ (`npm test` مع `vitest.config.ts`) بـ **59 اختباراً** للوحدات النقية + `npm run typecheck` + `npm run build`.
+- **الاختبارات والتحقق**: Vitest مُعدّ (`npm test` مع `vitest.config.ts`) بـ **62 اختباراً** للوحدات النقية (تشمل فحص نعومة الحركة والتوجيه المماسي والسرعة والالتزام بالطريق عبر 720 إطاراً بسرعة 60fps) + `npm run typecheck` + `npm run build`.
 
 ## حدود البيئة المعروفة (Environment Facts)
 

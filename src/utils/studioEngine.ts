@@ -443,11 +443,14 @@ export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
       const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
       const nw = (x: number) => Number(getHighwayCurbs(x).laneNwY.toFixed(2));
 
-      let pickup = createActorFromVault('car', 'pickup', 0, { x: 12, y: se(12) }, 'dir-cyber-pickup', 0);
-      pickup = recordActorKeyframe(pickup, 2.8, 28, se(28) - 2.2, { actionLabel: 'انعطاف لمدخل المحطة' });
-      pickup = recordActorKeyframe(pickup, 5.4, 41, 56.2, { actionLabel: 'توقف في ساحة الوقود ليلاً' });
-      pickup = recordActorKeyframe(pickup, 7.6, 48, 64.0, { actionLabel: 'خروج سلس للشارع' });
-      pickup = recordActorKeyframe(pickup, 11.2, 82, se(82), { actionLabel: 'انطلاقة على المسار السفلي' });
+      let pickup = createActorFromVault('car', 'pickup', 0, { x: 8, y: se(8) }, 'dir-cyber-pickup', 0);
+      pickup = recordActorKeyframe(pickup, 2.2, 21, se(21), { actionLabel: 'سير ليلي في المسار السفلي' });
+      pickup = recordActorKeyframe(pickup, 3.8, 31, 56.6, { actionLabel: 'انعطاف لمدخل المحطة' });
+      pickup = recordActorKeyframe(pickup, 5.0, 36.5, 56.8, { actionLabel: 'محاذاة ساحة الوقود ليلاً' });
+      pickup = recordActorKeyframe(pickup, 6.2, 41.5, 59.0, { actionLabel: 'عبور ساحة المحطة ليلاً' });
+      pickup = recordActorKeyframe(pickup, 7.6, 46.8, 62.6, { actionLabel: 'خروج سلس للشارع' });
+      pickup = recordActorKeyframe(pickup, 9.0, 53.5, se(53.5), { actionLabel: 'اندماج سلس بالمسار' });
+      pickup = recordActorKeyframe(pickup, 11.4, 80, se(80), { actionLabel: 'انطلاقة على المسار السفلي' });
 
       let moto = createActorFromVault('car', 'moto', 0.8, { x: 86, y: nw(86) }, 'dir-cyber-moto', 1);
       moto = recordActorKeyframe(moto, 8.8, 18, nw(18), { actionLabel: 'عبور معاكس بالمسار العلوي' });
@@ -480,12 +483,15 @@ export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
       const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
       const nw = (x: number) => Number(getHighwayCurbs(x).laneNwY.toFixed(2));
 
-      let sedan = createActorFromVault('car', 'sedan', 0, { x: 10, y: se(10) }, 'dir-story-sedan', 0);
-      sedan = recordActorKeyframe(sedan, 2.4, 27, se(27) - 2.1, { actionLabel: 'الانعطاف بمدخل المحطة' });
-      sedan = recordActorKeyframe(sedan, 4.6, 40, 56.2, { actionLabel: 'التوقف الهادئ عند المضخة' });
-      sedan = recordActorKeyframe(sedan, 7.4, 40, 56.2, { actionLabel: 'تعبئة الوقود' });
-      sedan = recordActorKeyframe(sedan, 9.2, 48, 63.8, { actionLabel: 'الاندماج السلس بالشارع' });
-      sedan = recordActorKeyframe(sedan, 11.8, 76, se(76), { actionLabel: 'استكمال الرحلة بالمسار السفلي' });
+      let sedan = createActorFromVault('car', 'sedan', 0, { x: 8, y: se(8) }, 'dir-story-sedan', 0);
+      sedan = recordActorKeyframe(sedan, 2.2, 21, se(21), { actionLabel: 'السير في المسار السفلي' });
+      sedan = recordActorKeyframe(sedan, 3.8, 31, 56.6, { actionLabel: 'الانعطاف بمدخل المحطة' });
+      sedan = recordActorKeyframe(sedan, 4.9, 36.5, 56.8, { actionLabel: 'محاذاة مضخة الوقود' });
+      sedan = recordActorKeyframe(sedan, 5.8, 41.5, 59.0, { actionLabel: 'التوقف الهادئ عند المضخة' });
+      sedan = recordActorKeyframe(sedan, 7.6, 41.5, 59.0, { actionLabel: 'تعبئة الوقود' });
+      sedan = recordActorKeyframe(sedan, 8.9, 46.8, 62.6, { actionLabel: 'الخروج المتدرج من الساحة' });
+      sedan = recordActorKeyframe(sedan, 10.1, 53.5, se(53.5), { actionLabel: 'الاندماج السلس بالشارع' });
+      sedan = recordActorKeyframe(sedan, 12.0, 78, se(78), { actionLabel: 'استكمال الرحلة بالمسار السفلي' });
 
       let van = createActorFromVault('car', 'van', 1.0, { x: 88, y: nw(88) }, 'dir-story-van', 1);
       van = recordActorKeyframe(van, 11.6, 16, nw(16), { actionLabel: 'مرور فان بالمسار العلوي' });

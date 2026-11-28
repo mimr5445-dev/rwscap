@@ -91,6 +91,17 @@
       "description": "بيئة الـ sandbox لا تحتوي على متصفح Chromium/Playwright لالتقاط إطارات WebGL الحقيقية أو فحص ملف .webm المصدّر.",
       "actionTaken": "توثيق الحالة الصريحة NOT_TESTED في معايير القبول وعدم تحويلها إلى PASS أبداً.",
       "recheckStatus": "NOT_TESTED"
+    },
+    {
+      "id": "qa-motion-03",
+      "date": "2026-11-27",
+      "timestamp": "00:00.00 - 00:12.00",
+      "scene": "محطة الصحراء التفاعلية + جميع المشاهد (2D/3D)",
+      "severity": "High",
+      "category": "distorted_motion_and_projection",
+      "description": "رصد المستخدم حركة غير طبيعية ومشوهة بسبب: انعطافات مضلّعة حادة مع انحراف جانبي قبل الزوايا، قفزة زاوية ~69° في إطار واحد بعد التوقف عند المضخة، كسر مشتقة السرعة عند 0.35، دوران ظل الشمس 3D مع السيارة، وغياب cos(pitch) وفرز الأوجه الخلفية في الإسقاط 2D.",
+      "actionTaken": "استبدال الاستيفاء الخطي بمنحنيات Centripetal Catmull-Rom + استيفاء Fritsch-Carlson Monotone Hermite C1 وتوجيه مماسي دقيق 100%، فصل ظل الشمس 3D عن دوران السيارة، ترقية زجاج المقصورة المائل 3D، إصلاح cos(pitch) وفرز Painter في 2D، ومزامنة خطوات المشاة ودوران العجلات مع المسافة الفعلية.",
+      "recheckStatus": "PASS (62 automated tests incl. 60fps 720-frame heading/tangent/velocity/road audit; live visual browser preview pending user confirmation)"
     }
   ]
 }

@@ -205,7 +205,7 @@ export interface EvaluatedActorPose {
   visible: boolean;
   x: number;
   y: number;
-  /** Visual screen-space heading angle in degrees (+32.4° = down-right along desert highway on 3:4) */
+  /** Visual screen-space heading angle in degrees (+32.7° = down-right along desert highway on 3:4) */
   angleDeg: number;
   isMoving: boolean;
   /** True while gently braking into a stop or yielding behind another vehicle */
@@ -218,9 +218,304 @@ export interface EvaluatedActorPose {
   currentSegmentIndex: number;
 }
 
+interface SmoothCurveSample {
+  x: number;
+  y: number;
+  arc: number;
+  segIdx: number;
+}
+
 /**
- * Evaluates an actor's smooth position, aspect-calibrated street heading, gentle corner steering,
- * braking indicator, walk stride, and GSAP easing at `time`.
+ * Evaluates a single segment of a Centripetal Catmull-Rom spline (alpha = 0.5) using the
+ * Barry-Goldman algorithm. Mathematically guaranteed to never overshoot, self-intersect,
+ * or form sharp cusps even on unevenly spaced waypoints.
+ */
+function evalCentripetalSegment(
+  p0: { x: number; y: number },
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  p3: { x: number; y: number },
+  u: number,
+): { x: number; y: number } {
+  const distAlpha = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.pow(Math.max(1e-4, Math.hypot(b.x - a.x, b.y - a.y)), 0.5);
+
+  const t0 = 0;
+  const t1 = t0 + distAlpha(p0, p1);
+  const t2 = t1 + distAlpha(p1, p2);
+  const t3 = t2 + distAlpha(p2, p3);
+  const t = t1 + clamp(u, 0, 1) * (t2 - t1);
+
+  const lerpPt = (
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    ta: number,
+    tb: number,
+  ) => {
+    const denom = Math.max(1e-5, tb - ta);
+    const w = (t - ta) / denom;
+    return {
+      x: a.x + (b.x - a.x) * w,
+      y: a.y + (b.y - a.y) * w,
+    };
+  };
+
+  const a1 = lerpPt(p0, p1, t0, t1);
+  const a2 = lerpPt(p1, p2, t1, t2);
+  const a3 = lerpPt(p2, p3, t2, t3);
+  const b1 = lerpPt(a1, a2, t0, t2);
+  const b2 = lerpPt(a2, a3, t1, t3);
+  return lerpPt(b1, b2, t1, t2);
+}
+
+interface RunCurveData {
+  samples: SmoothCurveSample[];
+  /** Exact cumulative arc-length at each keyframe vertex of the run (0 .. totalArc) */
+  knotArcs: number[];
+}
+
+/**
+ * Builds a dense cumulative arc-length table for a contiguous motion run of keyframes
+ * using Centripetal Catmull-Rom interpolation (or exact straight line for 2-point runs),
+ * recording exact arc-lengths at each keyframe knot so time interpolation hits every
+ * user keyframe accurately while staying C1-smooth across corners.
+ */
+function buildRunCurveSamples(
+  points: ActorKeyframe[],
+  runStartKfIdx: number,
+  aspectRatio: AspectRatioId,
+  samplesPerSeg = 28,
+): RunCurveData {
+  const m = points.length - 1;
+  if (m <= 0) {
+    return {
+      samples: [{ x: points[0].x, y: points[0].y, arc: 0, segIdx: runStartKfIdx }],
+      knotArcs: [0],
+    };
+  }
+
+  const samples: SmoothCurveSample[] = [];
+  const knotArcs: number[] = [0];
+  let accumArc = 0;
+
+  for (let seg = 0; seg < m; seg++) {
+    const p1 = points[seg];
+    const p2 = points[seg + 1];
+    const p0 =
+      seg > 0
+        ? points[seg - 1]
+        : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
+    const p3 =
+      seg + 2 <= m
+        ? points[seg + 2]
+        : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
+
+    const steps = m === 1 ? 16 : samplesPerSeg;
+    const startStep = seg === 0 ? 0 : 1;
+
+    for (let s = startStep; s <= steps; s++) {
+      const u = s / steps;
+      const pt =
+        m === 1
+          ? { x: p1.x + (p2.x - p1.x) * u, y: p1.y + (p2.y - p1.y) * u }
+          : evalCentripetalSegment(p0, p1, p2, p3, u);
+
+      if (samples.length > 0) {
+        const prev = samples[samples.length - 1];
+        accumArc += computeVisualDistance(prev.x, prev.y, pt.x, pt.y, aspectRatio);
+      }
+
+      samples.push({
+        x: pt.x,
+        y: pt.y,
+        arc: accumArc,
+        segIdx: runStartKfIdx + seg,
+      });
+    }
+    knotArcs.push(accumArc);
+  }
+
+  return { samples, knotArcs };
+}
+
+/**
+ * Fritsch-Carlson Monotone Cubic Hermite arc-length evaluator S(t) with zero-velocity
+ * start & end (smooth pull-off and smooth braking) and strictly C1-continuous speed
+ * across every intermediate keyframe knot. Guarantees S(T_k) === S_k with zero overshoot!
+ */
+function evalMonotoneHermiteArc(
+  times: number[],
+  arcs: number[],
+  time: number,
+): { arc: number; vel: number } {
+  const n = times.length;
+  if (n <= 1 || time <= times[0]) return { arc: arcs[0] ?? 0, vel: 0 };
+  if (time >= times[n - 1]) return { arc: arcs[n - 1] ?? 0, vel: 0 };
+
+  const m = n - 1;
+  const h: number[] = [];
+  const d: number[] = [];
+  for (let i = 0; i < m; i++) {
+    const dt = Math.max(1e-4, times[i + 1] - times[i]);
+    h.push(dt);
+    d.push((arcs[i + 1] - arcs[i]) / dt);
+  }
+
+  // Smooth C1 slopes at each knot: 0 at start/end stops, weighted harmonic mean at interior knots
+  const slopes = new Array<number>(n).fill(0);
+  for (let i = 1; i < m; i++) {
+    if (d[i - 1] > 1e-5 && d[i] > 1e-5) {
+      const w1 = 2 * h[i] + h[i - 1];
+      const w2 = h[i] + 2 * h[i - 1];
+      slopes[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+    } else {
+      slopes[i] = 0;
+    }
+  }
+
+  // Clamp slopes per Fritsch-Carlson monotonicity bound (alpha^2 + beta^2 <= 9)
+  for (let i = 0; i < m; i++) {
+    if (d[i] <= 1e-5) {
+      slopes[i] = 0;
+      slopes[i + 1] = 0;
+    } else {
+      const alpha = slopes[i] / d[i];
+      const beta = slopes[i + 1] / d[i];
+      const mag = Math.hypot(alpha, beta);
+      if (mag > 3) {
+        const tau = 3 / mag;
+        slopes[i] = tau * alpha * d[i];
+        slopes[i + 1] = tau * beta * d[i];
+      }
+    }
+  }
+
+  // Locate active time interval
+  let seg = 0;
+  while (seg < m - 1 && time > times[seg + 1]) {
+    seg++;
+  }
+
+  const dt = h[seg];
+  const u = clamp((time - times[seg]) / dt, 0, 1);
+  const u2 = u * u;
+  const u3 = u2 * u;
+
+  const h00 = 2 * u3 - 3 * u2 + 1;
+  const h10 = u3 - 2 * u2 + u;
+  const h01 = -2 * u3 + 3 * u2;
+  const h11 = u3 - u2;
+
+  const arc =
+    h00 * arcs[seg] +
+    h10 * dt * slopes[seg] +
+    h01 * arcs[seg + 1] +
+    h11 * dt * slopes[seg + 1];
+
+  // Exact analytical first derivative dS/dt
+  const dh00 = 6 * u2 - 6 * u;
+  const dh10 = 3 * u2 - 4 * u + 1;
+  const dh01 = -6 * u2 + 6 * u;
+  const dh11 = 3 * u2 - 2 * u;
+  const vel =
+    (dh00 * arcs[seg] +
+      dh10 * dt * slopes[seg] +
+      dh01 * arcs[seg + 1] +
+      dh11 * dt * slopes[seg + 1]) /
+    dt;
+
+  return {
+    arc: clamp(arc, arcs[seg], arcs[seg + 1]),
+    vel: Math.max(0, vel),
+  };
+}
+
+/** Binary-searches a precomputed arc-length table for exact smooth coordinates at `targetArc`. */
+function sampleCurveAtArc(
+  samples: SmoothCurveSample[],
+  targetArc: number,
+): SmoothCurveSample {
+  if (samples.length === 1 || targetArc <= 0) return samples[0];
+  const last = samples[samples.length - 1];
+  if (targetArc >= last.arc) return last;
+
+  let lo = 0;
+  let hi = samples.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].arc <= targetArc) lo = mid;
+    else hi = mid;
+  }
+
+  const a = samples[lo];
+  const b = samples[hi];
+  const span = Math.max(1e-5, b.arc - a.arc);
+  const w = clamp((targetArc - a.arc) / span, 0, 1);
+  return {
+    x: a.x + (b.x - a.x) * w,
+    y: a.y + (b.y - a.y) * w,
+    arc: targetArc,
+    segIdx: a.segIdx,
+  };
+}
+
+interface MotionRun {
+  startIdx: number;
+  endIdx: number;
+  isPause: boolean;
+}
+
+/** Splits sorted keyframes into contiguous moving runs separated by stationary pauses. */
+function splitKeyframesIntoRuns(kfs: ActorKeyframe[]): MotionRun[] {
+  const runs: MotionRun[] = [];
+  let i = 0;
+  while (i < kfs.length - 1) {
+    const moving = Math.hypot(kfs[i + 1].x - kfs[i].x, kfs[i + 1].y - kfs[i].y) > 0.35;
+    const startIdx = i;
+    while (
+      i < kfs.length - 1 &&
+      (Math.hypot(kfs[i + 1].x - kfs[i].x, kfs[i + 1].y - kfs[i].y) > 0.35) === moving
+    ) {
+      i++;
+    }
+    runs.push({ startIdx, endIdx: i, isPause: !moving });
+  }
+  return runs;
+}
+
+/**
+ * Returns dense smooth curve points for an actor's full planned trajectory so path guides
+ * visually match the exact curved road path the actor drives along.
+ */
+export function sampleActorSmoothPath(
+  actor: SceneActor,
+  aspectRatio: AspectRatioId = '3:4',
+): Array<{ x: number; y: number }> {
+  const kfs = actor.keyframes;
+  if (!kfs || kfs.length === 0) return [];
+  if (kfs.length === 1) return [{ x: kfs[0].x, y: kfs[0].y }];
+
+  const runs = splitKeyframesIntoRuns(kfs);
+  const out: Array<{ x: number; y: number }> = [];
+  for (const run of runs) {
+    if (run.isPause) {
+      if (out.length === 0) out.push({ x: kfs[run.startIdx].x, y: kfs[run.startIdx].y });
+      continue;
+    }
+    const pts = kfs.slice(run.startIdx, run.endIdx + 1);
+    const { samples } = buildRunCurveSamples(pts, run.startIdx, aspectRatio, 16);
+    for (let j = 0; j < samples.length; j++) {
+      if (out.length > 0 && j === 0) continue;
+      out.push({ x: samples[j].x, y: samples[j].y });
+    }
+  }
+  return out;
+}
+
+/**
+ * Evaluates an actor's smooth Centripetal Catmull-Rom trajectory, exact tangent heading
+ * (zero crab-walking, zero angle snaps), C1-continuous Fritsch-Carlson Hermite speed
+ * passing accurately through every timed keyframe, and synced walk stride.
  */
 export function evaluateActorAtTime(
   actor: SceneActor,
@@ -229,7 +524,6 @@ export function evaluateActorAtTime(
   aspectRatio: AspectRatioId = '3:4',
 ): EvaluatedActorPose {
   const kfs = actor.keyframes;
-  // Default natural isometric desert highway heading (+32.4° matches the original background car!)
   const defaultAngle = actor.kind === 'car' ? computeScreenHeadingDeg(10, 4.76, aspectRatio) : 20;
 
   if (!kfs || kfs.length === 0 || time < actor.appearTime - 0.001) {
@@ -247,21 +541,12 @@ export function evaluateActorAtTime(
     };
   }
 
-  if (kfs.length === 1 || time <= kfs[0].time) {
-    let angle = defaultAngle;
-    for (let j = 1; j < kfs.length; j++) {
-      const dx = kfs[j].x - kfs[0].x;
-      const dy = kfs[j].y - kfs[0].y;
-      if (Math.hypot(dx, dy) > 0.35) {
-        angle = computeScreenHeadingDeg(dx, dy, aspectRatio);
-        break;
-      }
-    }
+  if (kfs.length === 1) {
     return {
       visible: true,
       x: kfs[0].x,
       y: kfs[0].y,
-      angleDeg: angle,
+      angleDeg: defaultAngle,
       isMoving: false,
       isBraking: false,
       walkPhase: 0,
@@ -271,108 +556,176 @@ export function evaluateActorAtTime(
     };
   }
 
-  // Precompute segment headings so steering turns smoothly between consecutive road segments
-  const segAngles: number[] = [];
-  let runningAngle = defaultAngle;
-  for (let i = 0; i < kfs.length - 1; i++) {
-    const dx = kfs[i + 1].x - kfs[i].x;
-    const dy = kfs[i + 1].y - kfs[i].y;
-    if (Math.hypot(dx, dy) > 0.3) {
-      runningAngle = computeScreenHeadingDeg(dx, dy, aspectRatio);
+  const runs = splitKeyframesIntoRuns(kfs);
+
+  // Helper to compute exact tangent heading on a curve at arc-length `arc`
+  const tangentAtArc = (samples: SmoothCurveSample[], arc: number, fallback: number): number => {
+    const total = samples[samples.length - 1].arc;
+    if (total <= 0.1) return fallback;
+    const ds = Math.min(0.55, total * 0.05);
+    const pBack = sampleCurveAtArc(samples, Math.max(0, arc - ds));
+    const pFwd = sampleCurveAtArc(samples, Math.min(total, arc + ds));
+    const dx = pFwd.x - pBack.x;
+    const dy = pFwd.y - pBack.y;
+    if (Math.hypot(dx, dy) < 1e-4) return fallback;
+    return computeScreenHeadingDeg(dx, dy, aspectRatio);
+  };
+
+  // Pre-build curve samples for every moving run so pauses & start/end inherit exact tangents
+  const runCurves = runs.map((run) => {
+    if (run.isPause) return null;
+    const pts = kfs.slice(run.startIdx, run.endIdx + 1);
+    return buildRunCurveSamples(pts, run.startIdx, aspectRatio, 28);
+  });
+
+  // Before first keyframe: parked cleanly pointing down the initial curve tangent
+  if (time <= kfs[0].time) {
+    let startAngle = defaultAngle;
+    for (let r = 0; r < runs.length; r++) {
+      const curveData = runCurves[r];
+      if (curveData && curveData.samples[curveData.samples.length - 1].arc > 0.1) {
+        startAngle = tangentAtArc(curveData.samples, 0, defaultAngle);
+        break;
+      }
     }
-    segAngles.push(runningAngle);
+    return {
+      visible: true,
+      x: kfs[0].x,
+      y: kfs[0].y,
+      angleDeg: startAngle,
+      isMoving: false,
+      isBraking: false,
+      walkPhase: 0,
+      travelDist: 0,
+      speedNorm: 0,
+      currentSegmentIndex: 0,
+    };
   }
 
   let cumulativeDist = 0;
+  let lastHeading = defaultAngle;
 
-  for (let i = 0; i < kfs.length - 1; i++) {
-    const a = kfs[i];
-    const b = kfs[i + 1];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const segDist = Math.hypot(dx, dy);
-    const visDist = computeVisualDistance(a.x, a.y, b.x, b.y, aspectRatio);
-    const segAngle = segAngles[i];
+  for (let r = 0; r < runs.length; r++) {
+    const run = runs[r];
+    const startKf = kfs[run.startIdx];
+    const endKf = kfs[run.endIdx];
+    const curveData = runCurves[r];
 
-    if (time <= b.time) {
-      const segDur = Math.max(0.001, b.time - a.time);
-      const rawT = clamp((time - a.time) / segDur, 0, 1);
-
-      // Determine whether this segment starts/ends at a stop (for natural acceleration & braking)
-      const prevMoves = i > 0 && Math.hypot(kfs[i].x - kfs[i - 1].x, kfs[i].y - kfs[i - 1].y) > 0.4;
-      const nextMoves =
-        i + 2 < kfs.length &&
-        Math.hypot(kfs[i + 2].x - kfs[i + 1].x, kfs[i + 2].y - kfs[i + 1].y) > 0.4;
-
-      // Dense live-drawn segments (<0.45s) stay linear; discrete moves use smooth physical easing
-      let eased = rawT;
-      if (segDur >= 0.45) {
-        if (motionEase && motionEase !== 'power2.inOut') {
-          eased = evaluateGsapEase(motionEase, rawT);
-        } else if (!prevMoves && !nextMoves) {
-          // Stop-to-stop: smooth acceleration + steady cruise + gentle braking
-          eased = easeInOutCubic(rawT);
-        } else if (!prevMoves && nextMoves) {
-          // Starting from rest into continuous motion: ease-in smoothly
-          eased = rawT < 0.35 ? (rawT * rawT) / 0.35 * 0.5 + rawT * 0.5 : rawT;
-        } else if (prevMoves && !nextMoves) {
-          // Cruising into a stop: smooth brake deceleration
-          const rem = 1 - rawT;
-          eased = 1 - (rem < 0.4 ? (rem * rem) / 0.4 * 0.55 + rem * 0.45 : rem);
-        } else {
-          // Mid-route highway cruise: keep natural steady momentum!
-          eased = rawT;
+    if (run.isPause || !curveData) {
+      // If we haven't moved yet, align cleanly to the upcoming first moving run
+      if (cumulativeDist === 0) {
+        for (let nr = r + 1; nr < runs.length; nr++) {
+          const nc = runCurves[nr];
+          if (nc && nc.samples[nc.samples.length - 1].arc > 0.1) {
+            lastHeading = tangentAtArc(nc.samples, 0, lastHeading);
+            break;
+          }
         }
       }
 
-      const x = a.x + dx * eased;
-      const y = a.y + dy * eased;
-      const movedDist = cumulativeDist + visDist * clamp(eased, 0, 1.15);
-      const isMoving = segDist > 0.3 && rawT > 0.002 && rawT < 0.998;
+      if (time <= endKf.time) {
+        return {
+          visible: true,
+          x: startKf.x,
+          y: startKf.y,
+          angleDeg: lastHeading,
+          isMoving: false,
+          isBraking: false,
+          walkPhase: 0,
+          travelDist: cumulativeDist,
+          speedNorm: 0,
+          currentSegmentIndex: run.startIdx,
+        };
+      }
+      continue;
+    }
 
-      // Smooth steering blend entering/exiting turns so vehicles NEVER snap abruptly
-      let smoothAngle = segAngle;
-      if (i > 0 && rawT < 0.22 && prevMoves) {
-        smoothAngle = lerpAngleDeg(segAngles[i - 1], segAngle, 0.5 + (rawT / 0.22) * 0.5);
-      } else if (i + 1 < segAngles.length && rawT > 0.78 && nextMoves) {
-        smoothAngle = lerpAngleDeg(segAngle, segAngles[i + 1], ((rawT - 0.78) / 0.22) * 0.5);
+    const { samples: curve, knotArcs } = curveData;
+    const totalRunArc = curve[curve.length - 1].arc;
+    const runEndHeading = tangentAtArc(curve, totalRunArc, lastHeading);
+
+    if (time <= endKf.time) {
+      const runDur = Math.max(0.001, endKf.time - startKf.time);
+      const segCount = run.endIdx - run.startIdx;
+      const avgSegDur = runDur / Math.max(1, segCount);
+      const isLiveRecorded = segCount >= 4 && avgSegDur < 0.32;
+
+      let targetArc: number;
+      let instantPctPerSec: number;
+      let isBraking = false;
+      let runProgress = clamp((time - startKf.time) / runDur, 0, 1);
+
+      if (isLiveRecorded) {
+        // Dense touch-recorded drag: preserve user's exact live timing along the smoothed spline
+        let segIdx = run.startIdx;
+        while (segIdx < run.endIdx - 1 && time > kfs[segIdx + 1].time) {
+          segIdx++;
+        }
+        const a = kfs[segIdx];
+        const b = kfs[segIdx + 1];
+        const segDur = Math.max(0.001, b.time - a.time);
+        const segFrac = clamp((time - a.time) / segDur, 0, 1);
+        const localSeg = segIdx - run.startIdx;
+        const arcA = knotArcs[localSeg];
+        const arcB = knotArcs[localSeg + 1];
+        targetArc = arcA + (arcB - arcA) * segFrac;
+        instantPctPerSec = Math.abs(arcB - arcA) / segDur;
+        runProgress = totalRunArc > 0.01 ? targetArc / totalRunArc : 0;
+      } else if (motionEase && motionEase !== 'power2.inOut') {
+        const eased = clamp(evaluateGsapEase(motionEase, runProgress), 0, 1.08);
+        const eps = 0.015;
+        const eased2 = clamp(evaluateGsapEase(motionEase, clamp(runProgress + eps, 0, 1)), 0, 1.08);
+        const velFactor = Math.abs(eased2 - eased) / eps;
+        targetArc = clamp(eased, 0, 1) * totalRunArc;
+        instantPctPerSec = (totalRunArc / runDur) * velFactor;
+        isBraking = actor.kind === 'car' && runProgress >= 0.82 && runDur >= 0.8;
+      } else {
+        // Monotone C1 Cubic Hermite through every exact timed keyframe knot:
+        // Zero-velocity start -> smooth C1 momentum through corners -> gentle braking into stop!
+        const knotTimes = kfs.slice(run.startIdx, run.endIdx + 1).map((k) => k.time);
+        const res = evalMonotoneHermiteArc(knotTimes, knotArcs, time);
+        targetArc = res.arc;
+        instantPctPerSec = res.vel;
+        const avgVel = totalRunArc / runDur;
+        isBraking =
+          actor.kind === 'car' &&
+          runDur >= 0.7 &&
+          runProgress >= 0.78 &&
+          runProgress < 0.995 &&
+          res.vel < avgVel * 0.95;
       }
 
-      // Compute instantaneous speed factor (0..1) using finite difference of easing curve
-      const eps = 0.02;
-      const t2 = clamp(rawT + eps, 0, 1);
-      const e2 =
-        segDur >= 0.45 && (!motionEase || motionEase === 'power2.inOut')
-          ? !prevMoves && !nextMoves
-            ? easeInOutCubic(t2)
-            : t2
-          : motionEase
-            ? evaluateGsapEase(motionEase, t2)
-            : t2;
-      const slopeFactor = Math.max(0.15, Math.abs(e2 - eased) / Math.max(0.001, t2 - rawT));
-      const instantPctPerSec = (visDist / segDur) * slopeFactor;
-      const refMax = actor.kind === 'car' ? 14 : 4.2;
-      const speedNorm = isMoving ? clamp(instantPctPerSec / refMax, 0.08, 1) : 0;
+      const sample = sampleCurveAtArc(curve, targetArc);
+      const isMoving = totalRunArc > 0.3 && runProgress > 0.002 && runProgress < 0.998;
+      let heading = tangentAtArc(curve, targetArc, lastHeading);
 
-      // Brake lights illuminate naturally during final deceleration before a stop
-      const isBraking =
-        actor.kind === 'car' && isMoving && !nextMoves && segDur >= 0.6 && rawT >= 0.74;
+      // Gentle steering lead-in ONLY if coming directly out of a parked pause with a slight heading difference
+      if (cumulativeDist > 0 && runProgress < 0.14 && totalRunArc > 1) {
+        const leadT = easeInOutCubic(runProgress / 0.14);
+        heading = lerpAngleDeg(lastHeading, heading, leadT);
+      }
+
+      const movedDist = cumulativeDist + targetArc;
+      const refMax = actor.kind === 'car' ? 14 : 4.2;
+      const speedNorm = isMoving ? clamp(instantPctPerSec / refMax, 0.06, 1) : 0;
 
       return {
         visible: true,
-        x,
-        y,
-        angleDeg: smoothAngle,
+        x: sample.x,
+        y: sample.y,
+        angleDeg: heading,
         isMoving,
         isBraking,
-        walkPhase: movedDist * 0.85,
+        // Synced human gait cadence (~2.4 rad per % canvas distance -> matches real stride length!)
+        walkPhase: movedDist * 2.4,
         travelDist: movedDist,
         speedNorm,
-        currentSegmentIndex: i,
+        currentSegmentIndex: sample.segIdx,
       };
     }
 
-    cumulativeDist += visDist;
+    cumulativeDist += totalRunArc;
+    lastHeading = runEndHeading;
   }
 
   const last = kfs[kfs.length - 1];
@@ -380,7 +733,7 @@ export function evaluateActorAtTime(
     visible: true,
     x: last.x,
     y: last.y,
-    angleDeg: runningAngle,
+    angleDeg: lastHeading,
     isMoving: false,
     isBraking: false,
     walkPhase: 0,

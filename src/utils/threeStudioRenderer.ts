@@ -39,6 +39,7 @@ interface ActorRig {
   root: THREE.Group;
   tiltGroup: THREE.Group;
   yawGroup: THREE.Group;
+  shadowPivot: THREE.Group;
   shadowGroup: THREE.Group;
   parts: ExplodablePart[];
   carMeta?: CarRigMeta;
@@ -79,44 +80,88 @@ function makeArchitecturalMat(
   });
 }
 
-/** Wheel with charcoal rubber tire + crisp cream-white hubcap (#EDE7DF) matching the original static car! */
+/** Wheel with charcoal rubber tire + flush cream-white hubcap (#EDE7DF) matching the original static car! */
 function buildWheelMesh(radius: number, width: number): THREE.Group {
   const wheel = new THREE.Group();
-  const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 16);
+  const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 18);
   tireGeo.rotateX(Math.PI / 2);
-  const tire = new THREE.Mesh(tireGeo, makeArchitecturalMat(0x36322e, 0.92, 0.02));
+  const tire = new THREE.Mesh(tireGeo, makeArchitecturalMat(0x332f2b, 0.92, 0.02));
   wheel.add(tire);
 
-  const rimGeo = new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, width * 1.06, 14);
+  const rimGeo = new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, width * 1.03, 16);
   rimGeo.rotateX(Math.PI / 2);
   const rim = new THREE.Mesh(rimGeo, makeArchitecturalMat(0xede7df, 0.72, 0.05));
   wheel.add(rim);
 
-  const spokeGeo = new THREE.BoxGeometry(radius * 0.82, radius * 0.16, width * 1.12);
-  const spoke = new THREE.Mesh(spokeGeo, makeArchitecturalMat(0x888076, 0.82, 0.05));
-  wheel.add(spoke);
+  // Subtle recessed lug center + thin rolling marker (strictly flush with hubcap!)
+  const hubGeo = new THREE.CylinderGeometry(radius * 0.18, radius * 0.18, width * 1.05, 10);
+  hubGeo.rotateX(Math.PI / 2);
+  const hub = new THREE.Mesh(hubGeo, makeArchitecturalMat(0x6b645c, 0.84, 0.05));
+  wheel.add(hub);
   return wheel;
 }
 
 /**
- * Builds a crisp flat directional charcoal ground shadow offset toward the exact sun direction
- * of `desert-station.jpg` (+right, slightly down-right) instead of a generic blurry ellipse.
+ * Builds a sleek rounded-rectangle ground shadow centered at (0, 0, 0).
+ * Its directional sun offset lives on `rig.shadowPivot` in fixed world-ground space
+ * so turning vehicles never rotate the sun direction!
  */
 function buildDirectionalShadowMesh(len: number, wid: number): THREE.Group {
   const shadowGroup = new THREE.Group();
-  const shadowGeo = new THREE.PlaneGeometry(len * 1.12, wid * 1.24);
+  const w = len * 1.06;
+  const d = wid * 1.14;
+  const r = Math.min(w, d) * 0.28;
+  const shape = new THREE.Shape();
+  shape.moveTo(-w / 2 + r, -d / 2);
+  shape.lineTo(w / 2 - r, -d / 2);
+  shape.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + r);
+  shape.lineTo(w / 2, d / 2 - r);
+  shape.quadraticCurveTo(w / 2, d / 2, w / 2 - r, d / 2);
+  shape.lineTo(-w / 2 + r, d / 2);
+  shape.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - r);
+  shape.lineTo(-w / 2, -d / 2 + r);
+  shape.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2);
+
+  const shadowGeo = new THREE.ShapeGeometry(shape, 8);
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowMat = new THREE.MeshBasicMaterial({
-    color: 0x2e2a26,
+    color: 0x2a2622,
     transparent: true,
-    opacity: 0.68,
+    opacity: 0.48,
     depthWrite: false,
   });
   const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-  // Offset along exact upper-left sun ray -> flat shadow lands on upper-right/right side!
-  shadowMesh.position.set(len * 0.18, 0.02, -wid * 0.26);
+  shadowMesh.position.set(0, 0.015, 0);
   shadowGroup.add(shadowMesh);
   return shadowGroup;
+}
+
+/**
+ * Builds an automotive trapezoid greenhouse with authentic sloped front & rear windshields
+ * extruded across `width`, avoiding stiff boxy double-cubes during turns.
+ */
+function buildSlopedCabinGeometry(
+  baseLen: number,
+  height: number,
+  width: number,
+  frontRake: number,
+  rearRake: number,
+): THREE.BufferGeometry {
+  const halfBase = baseLen / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfBase, 0);
+  shape.lineTo(halfBase, 0);
+  shape.lineTo(halfBase - frontRake, height);
+  shape.lineTo(-halfBase + rearRake, height);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: width,
+    bevelEnabled: false,
+    steps: 1,
+  });
+  geo.translate(0, 0, -width / 2);
+  return geo;
 }
 
 function buildCar3DRig(
@@ -152,7 +197,6 @@ function buildCar3DRig(
 
   if (modelId === 'moto') {
     const shadowGroup = buildDirectionalShadowMesh(2.4, 0.9);
-    group.add(shadowGroup);
 
     const frame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.52, 0.44), bodyMat);
     frame.position.set(0, 0.88, 0);
@@ -217,7 +261,6 @@ function buildCar3DRig(
   const bodyW = isTruck ? 2.08 : isVan || isSuv ? 1.96 : 1.86;
 
   const shadowGroup = buildDirectionalShadowMesh(bodyLen, bodyW);
-  group.add(shadowGroup);
 
   // 1. Lower Chassis Base
   const chassis = new THREE.Mesh(
@@ -290,28 +333,29 @@ function buildCar3DRig(
             ? -0.25
             : -0.12;
 
-    // Multi-material cabin box: pale sky-grey side windows & muted slate front/rear glass
-    const cabinMats = [
-      glassFrontMat, // +X front windshield
-      glassFrontMat, // -X rear window
-      bodyMat,       // +Y top
-      bodyMat,       // -Y bottom
-      glassSideMat,  // +Z side window
-      glassSideMat,  // -Z side window
-    ];
-    const cabinGlass = new THREE.Mesh(
-      new THREE.BoxGeometry(cabinLen, cabinH, bodyW * 0.84),
-      cabinMats,
+    // Sleek sloped-windshield cabin silhouette (matches real automotive rake during turns!)
+    const frontRake = isVan ? 0.32 : isSuv ? 0.36 : isPickup ? 0.34 : isSport ? 0.56 : 0.44;
+    const rearRake = isVan ? 0.16 : isSuv ? 0.18 : isPickup ? 0.14 : isSport ? 0.48 : 0.34;
+    const cabinGeo = buildSlopedCabinGeometry(
+      cabinLen,
+      cabinH,
+      bodyW * 0.84,
+      frontRake,
+      rearRake,
     );
-    cabinGlass.position.set(cabinX, 0.56 + bodyH + cabinH / 2 - 0.03, 0);
+    // ExtrudeGeometry uses material index 0 for front/back Z caps (side windows!) and 1 for sides (windshield/roof)
+    const cabinGlass = new THREE.Mesh(cabinGeo, [glassSideMat, glassFrontMat]);
+    cabinGlass.position.set(cabinX, 0.56 + bodyH - 0.03, 0);
     group.add(cabinGlass);
     registerPart(parts, cabinGlass, 0, 1.6, 0);
 
+    const roofLen = Math.max(0.7, cabinLen - frontRake - rearRake + 0.06);
+    const roofShiftX = (rearRake - frontRake) * 0.5;
     const roofCap = new THREE.Mesh(
-      new THREE.BoxGeometry(cabinLen * 0.94, 0.14, bodyW * 0.86),
+      new THREE.BoxGeometry(roofLen, 0.12, bodyW * 0.85),
       isVan || isPolice ? accentMat : bodyMat,
     );
-    roofCap.position.set(cabinX, 0.56 + bodyH + cabinH + 0.03, 0);
+    roofCap.position.set(cabinX + roofShiftX, 0.56 + bodyH + cabinH + 0.01, 0);
     group.add(roofCap);
     registerPart(parts, roofCap, 0, 2.45, 0);
 
@@ -425,8 +469,7 @@ function buildPerson3DRig(
   const skinMat = makeArchitecturalMat(0xe7c2a2, 0.88, 0.02);
   const darkMat = makeArchitecturalMat(0x36322e, 0.85, 0.05);
 
-  const shadowGroup = buildDirectionalShadowMesh(1.4, 0.85);
-  group.add(shadowGroup);
+  const shadowGroup = buildDirectionalShadowMesh(1.2, 0.78);
 
   const bodyBob = new THREE.Group();
   group.add(bodyBob);
@@ -603,9 +646,9 @@ class ThreeStudioRenderer {
         pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
         const pMat = new THREE.PointsMaterial({
           color: 0xf7dfc0,
-          size: 2.2,
+          size: 1.15,
           transparent: true,
-          opacity: 0.42,
+          opacity: 0.16,
           depthWrite: false,
         });
         const particlesMesh = new THREE.Points(pGeo, pMat);
@@ -655,7 +698,7 @@ class ThreeStudioRenderer {
       this.rimLight.color.setHex(0x8864ff);
       this.rimLight.intensity = 0.7;
       pMat.color.setHex(0xffc98b);
-      pMat.opacity = 0.52;
+      pMat.opacity = 0.22;
     } else if (lighting === 'night') {
       this.hemiLight.color.setHex(0x4b6ea8);
       this.hemiLight.groundColor.setHex(0x0b1020);
@@ -666,7 +709,7 @@ class ThreeStudioRenderer {
       this.rimLight.color.setHex(0x00cae0);
       this.rimLight.intensity = 1.15;
       pMat.color.setHex(0x7aeaff);
-      pMat.opacity = 0.45;
+      pMat.opacity = 0.2;
     } else {
       // Exact matte desert architectural daylight (upper-left sun matching desert-station.jpg!)
       this.hemiLight.color.setHex(0xfef7ea);
@@ -678,7 +721,7 @@ class ThreeStudioRenderer {
       this.rimLight.color.setHex(0xd8e8f2);
       this.rimLight.intensity = 0.38;
       pMat.color.setHex(0xf8e2c4);
-      pMat.opacity = 0.36;
+      pMat.opacity = 0.14;
     }
   }
 
@@ -697,8 +740,13 @@ class ThreeStudioRenderer {
 
     const root = new THREE.Group();
     const tiltGroup = new THREE.Group();
+    const shadowPivot = new THREE.Group();
+    // Fixed world-space directional sun offset (upper-left sun -> shadow falls right / upper-right)
+    // Stays locked to world sun regardless of vehicle yaw!
+    shadowPivot.position.set(0.62, 0.015, -0.44);
     const yawGroup = new THREE.Group();
     root.add(tiltGroup);
+    tiltGroup.add(shadowPivot);
     tiltGroup.add(yawGroup);
 
     let rig: ActorRig;
@@ -709,11 +757,13 @@ class ThreeStudioRenderer {
         actor.accentColor,
       );
       yawGroup.add(built.group);
+      shadowPivot.add(built.shadowGroup);
       rig = {
         signature,
         root,
         tiltGroup,
         yawGroup,
+        shadowPivot,
         shadowGroup: built.shadowGroup,
         parts: built.parts,
         carMeta: built.carMeta,
@@ -725,11 +775,13 @@ class ThreeStudioRenderer {
         actor.accentColor,
       );
       yawGroup.add(built.group);
+      shadowPivot.add(built.shadowGroup);
       rig = {
         signature,
         root,
         tiltGroup,
         yawGroup,
+        shadowPivot,
         shadowGroup: built.shadowGroup,
         parts: built.parts,
         personMeta: built.personMeta,
@@ -806,15 +858,21 @@ class ThreeStudioRenderer {
       const s = baseUnit * actor.scale * depthPerspective;
       rig.root.scale.set(s, s, s);
 
-      // Exact ~35.26° isometric orthographic elevation matching the gas station artwork!
-      const pitchRad = ((35.5 + cameraTransform.orbitPitchDeg) * Math.PI) / 180;
+      // Exact ~35.5° isometric orthographic elevation matching the gas station artwork!
+      // Only allow subtle orbit pitch/yaw during explicit 3D Anatomy inspection so cars NEVER spin off flat painted roads!
+      const inspectOrbitBlend = explodeFactor > 0.05 ? 1 : 0;
+      const pitchRad =
+        ((35.5 + cameraTransform.orbitPitchDeg * inspectOrbitBlend) * Math.PI) / 180;
       rig.tiltGroup.rotation.set(pitchRad, 0, 0);
 
-      // Map screen-space road angle smoothly into 3D ground yaw so wheels track the road line!
+      // Map screen-space road angle smoothly into 3D ground yaw so wheels strictly track the smooth road tangent!
       const screenRad = (pose.angleDeg * Math.PI) / 180;
       const groundYawRad = Math.atan2(Math.sin(screenRad) / Math.sin(pitchRad), Math.cos(screenRad));
-      const yawRad = -groundYawRad + (cameraTransform.orbitYawDeg * Math.PI) / 180;
+      const yawRad =
+        -groundYawRad + ((cameraTransform.orbitYawDeg * inspectOrbitBlend) * Math.PI) / 180;
       rig.yawGroup.rotation.set(0, yawRad, 0);
+      // Shadow footprint rotates with the car, while its world sun offset on shadowPivot remains fixed!
+      rig.shadowGroup.rotation.set(0, yawRad, 0);
 
       for (const p of rig.parts) {
         p.object.position.copy(p.restPos).addScaledVector(p.explodeOffset, explodeFactor);
@@ -824,8 +882,8 @@ class ThreeStudioRenderer {
       const isBraking = pose.isBraking || Boolean(traffic?.isYielding);
 
       if (rig.carMeta) {
-        // True wheel spin proportional to travel distance
-        const wheelSpin = -pose.travelDist * 0.55;
+        // True physical wheel circumference rotation locked to asphalt travel distance
+        const wheelSpin = -pose.travelDist * 1.15;
         for (const wheel of rig.carMeta.wheels) {
           wheel.rotation.z = wheelSpin;
         }
@@ -850,7 +908,7 @@ class ThreeStudioRenderer {
           (rig.carMeta.policeBlue.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 0.2 : 2.8;
         }
 
-        if (pose.isMoving && pose.speedNorm > 0.35) {
+        if (pose.isMoving && pose.speedNorm > 0.4) {
           dustSources.push({
             x: worldX,
             y: worldY,
@@ -861,13 +919,13 @@ class ThreeStudioRenderer {
       }
 
       if (rig.personMeta) {
-        const swing = pose.isMoving ? Math.sin(pose.walkPhase * 1.1) * 0.52 : 0;
+        const swing = pose.isMoving ? Math.sin(pose.walkPhase) * 0.38 : 0;
         rig.personMeta.leftLeg.rotation.z = swing;
         rig.personMeta.rightLeg.rotation.z = -swing;
-        rig.personMeta.leftArm.rotation.z = -swing * 0.65;
-        rig.personMeta.rightArm.rotation.z = swing * 0.65;
+        rig.personMeta.leftArm.rotation.z = -swing * 0.72;
+        rig.personMeta.rightArm.rotation.z = swing * 0.72;
         rig.personMeta.bodyBob.position.y = pose.isMoving
-          ? Math.abs(Math.sin(pose.walkPhase * 1.1)) * 0.08
+          ? Math.abs(Math.sin(pose.walkPhase)) * 0.055
           : 0;
       }
     }
@@ -879,21 +937,21 @@ class ThreeStudioRenderer {
         const halfH = 50 / aspect;
         for (let i = 0; i < PARTICLE_COUNT; i++) {
           const idx = i * 3;
-          if (dustSources.length > 0 && i < 20) {
+          if (dustSources.length > 0 && i < 16) {
             const src = dustSources[i % dustSources.length];
-            const life = (time * 1.5 + i * 0.27) % 1;
-            const backDist = 2.6 + life * 7.5 * Math.max(0.35, src.speedNorm);
-            const jitter = Math.sin(i * 12.7 + time * 3.5) * 0.9 * life;
-            arr[idx] = src.x - Math.cos(src.angleRad) * backDist + jitter;
-            arr[idx + 1] = src.y + Math.sin(src.angleRad) * backDist * 0.55 + life * 1.1;
-            arr[idx + 2] = 6 + life * 3;
+            const life = (time * 1.15 + i * 0.23) % 1;
+            const backDist = 3.0 + life * 4.5 * Math.max(0.3, src.speedNorm);
+            const sideDrift = Math.sin(i * 4.3 + life * 3.0) * 0.35 * life;
+            arr[idx] = src.x - Math.cos(src.angleRad) * backDist + sideDrift;
+            arr[idx + 1] = src.y + Math.sin(src.angleRad) * backDist + life * 0.45;
+            arr[idx + 2] = -18;
           } else {
             const seed = i * 19.37;
-            const px = ((((Math.sin(seed) * 0.5 + 0.5) * 100 + time * (1.2 + (i % 5) * 0.32)) % 106) - 53);
-            const py = Math.cos(seed * 1.3 + time * 0.28) * (halfH * 0.86);
+            const px = ((((Math.sin(seed) * 0.5 + 0.5) * 100 + time * (0.85 + (i % 5) * 0.2)) % 106) - 53);
+            const py = Math.cos(seed * 1.3 + time * 0.22) * (halfH * 0.86);
             arr[idx] = px;
             arr[idx + 1] = py;
-            arr[idx + 2] = 22;
+            arr[idx + 2] = -24;
           }
         }
         (this.particlesMesh.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;

@@ -9,7 +9,7 @@ import {
   VideoClip,
 } from '../types/editor';
 
-export const AUTOSAVE_STORAGE_KEY = 'rwscap-project-v3';
+export const AUTOSAVE_STORAGE_KEY = 'rwscap-project-v4';
 
 export interface PersistedProjectEnvelope {
   schemaVersion: 2;

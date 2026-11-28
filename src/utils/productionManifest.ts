@@ -243,20 +243,29 @@ export function instantiateProductionTemplate(
       'car',
       merged.carModel,
       0,
-      { x: 11, y: se(11) },
+      { x: 8, y: se(8) },
       `tpl-cyber-lead`,
       0,
     );
-    leadCar = recordActorKeyframe(leadCar, totalDur * 0.28, 28, se(28) - 2.1, {
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.2, 21, se(21), {
+      actionLabel: 'سير ليلي في المسار السفلي',
+    });
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.34, 31, 56.6, {
       actionLabel: 'دخول مدخل المحطة ليلاً',
     });
-    leadCar = recordActorKeyframe(leadCar, totalDur * 0.52, 41, 56.2, {
-      actionLabel: 'عبور ساحة الوقود بإضاءة ليلية',
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.46, 36.5, 56.8, {
+      actionLabel: 'محاذاة ساحة الوقود بإضاءة ليلية',
     });
-    leadCar = recordActorKeyframe(leadCar, totalDur * 0.72, 48, 63.8, {
-      actionLabel: 'الاندماج بالشارع',
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.56, 41.5, 59.0, {
+      actionLabel: 'عبور ساحة المحطة ليلاً',
     });
-    leadCar = recordActorKeyframe(leadCar, totalDur * 0.94, 82, se(82), {
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.68, 46.8, 62.6, {
+      actionLabel: 'خروج متدرج من المحطة',
+    });
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.78, 53.5, se(53.5), {
+      actionLabel: 'الاندماج السلس بالشارع',
+    });
+    leadCar = recordActorKeyframe(leadCar, totalDur * 0.96, 80, se(80), {
       actionLabel: 'مسار منتظم على الطريق السريع',
     });
 
@@ -273,28 +282,37 @@ export function instantiateProductionTemplate(
     });
     sceneActors = [leadCar, chaseMoto];
   } else {
-    // Reference Scene: Desert Station complete story arc (strictly lane & curb compliant!)
+    // Reference Scene: Desert Station complete smooth curved story arc (strictly lane & curb compliant!)
     let car = createActorFromVault(
       'car',
       merged.carModel,
       0,
-      { x: 10, y: se(10) },
+      { x: 8, y: se(8) },
       `tpl-ref-car`,
       0,
     );
-    car = recordActorKeyframe(car, totalDur * 0.22, 27, se(27) - 2.1, {
-      actionLabel: 'الانعطاف بمدخل المحطة',
+    car = recordActorKeyframe(car, totalDur * 0.18, 21, se(21), {
+      actionLabel: 'السير السلس في المسار السفلي',
     });
-    car = recordActorKeyframe(car, totalDur * 0.38, 40, 56.2, {
+    car = recordActorKeyframe(car, totalDur * 0.31, 31, 56.6, {
+      actionLabel: 'الانعطاف الطبيعي بمدخل المحطة',
+    });
+    car = recordActorKeyframe(car, totalDur * 0.4, 36.5, 56.8, {
+      actionLabel: 'الاستقامة بمحاذاة المضخة',
+    });
+    car = recordActorKeyframe(car, totalDur * 0.48, 41.5, 59.0, {
       actionLabel: 'التوقف الهادئ عند المضخة',
     });
-    car = recordActorKeyframe(car, totalDur * 0.6, 40, 56.2, {
+    car = recordActorKeyframe(car, totalDur * 0.63, 41.5, 59.0, {
       actionLabel: 'التزود بالوقود',
     });
-    car = recordActorKeyframe(car, totalDur * 0.75, 48, 63.8, {
+    car = recordActorKeyframe(car, totalDur * 0.74, 46.8, 62.6, {
+      actionLabel: 'الخروج المتدرج من الساحة',
+    });
+    car = recordActorKeyframe(car, totalDur * 0.84, 53.5, se(53.5), {
       actionLabel: 'الاندماج السلس بالشارع',
     });
-    car = recordActorKeyframe(car, totalDur * 0.96, 78, se(78), {
+    car = recordActorKeyframe(car, totalDur * 0.98, 78, se(78), {
       actionLabel: 'مواصلة الرحلة داخل المسار',
     });
 

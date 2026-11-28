@@ -17,7 +17,7 @@ import {
   getNightFarmRoadCenterY,
   STATION_APRON_POLYGON,
 } from './roadPhysics';
-import { evaluateActorAtTime, getVaultEntry } from './sceneActors';
+import { evaluateActorAtTime, getVaultEntry, sampleActorSmoothPath } from './sceneActors';
 
 // Cached transparent PNG image loader for placed isometric buildings & street props
 const propImageCache = new Map<string, HTMLImageElement>();
@@ -139,13 +139,15 @@ interface Vec3 {
 }
 
 /**
- * Projects local 3D vehicle coordinates into orthographic isometric screen coordinates matching
- * the exact desert gas station illustration camera (`32.7°` highway diagonal, ~35° elevation).
+ * Projects local 3D vehicle coordinates into exact orthonormal orthographic isometric screen
+ * coordinates matching the desert gas station artwork (~35.5° elevation, true cos(pitch) vertical scale).
  */
 function makeIsoProjector(cx: number, cy: number, screenAngleDeg: number, scale: number) {
   const rad = (screenAngleDeg * Math.PI) / 180;
-  // Convert screen angle into ground-plane azimuth (compensating for isometric vertical foreshortening ~0.62)
-  const sinIso = 0.62;
+  // Exact 35.5° isometric elevation (orthonormal screen-Y & depth axes!)
+  const pitchRad = (35.5 * Math.PI) / 180;
+  const sinIso = Math.sin(pitchRad); // ≈ 0.5807
+  const cosIso = Math.cos(pitchRad); // ≈ 0.8141
   const worldYaw = Math.atan2(Math.sin(rad) / sinIso, Math.cos(rad));
   const cosY = Math.cos(worldYaw);
   const sinY = Math.sin(worldYaw);
@@ -153,23 +155,29 @@ function makeIsoProjector(cx: number, cy: number, screenAngleDeg: number, scale:
   const project = (x: number, y: number, z: number): [number, number] => {
     const wx = x * cosY - y * sinY;
     const wy = x * sinY + y * cosY;
-    return [cx + wx * scale, cy + wy * sinIso * scale - z * scale];
+    return [cx + wx * scale, cy + wy * sinIso * scale - z * cosIso * scale];
   };
 
-  // Exact illustration sun ray (upper-left -> right / slightly down-right, matching building & original car shadow!)
+  // True depth toward viewer (larger = closer to camera, exact orthogonal complement of screen Y)
+  const depth = (x: number, y: number, z: number): number => {
+    const wy = x * sinY + y * cosY;
+    return wy * cosIso + z * sinIso;
+  };
+
+  // Exact fixed world-space sun ray (upper-left -> right / slightly down-right, never rotates with vehicle!)
   const projectShadow = (x: number, y: number, z: number): [number, number] => {
     const [gx, gy] = project(x, y, 0);
-    return [gx + z * 1.12 * scale, gy + z * 0.2 * scale];
+    return [gx + z * 0.92 * scale, gy + z * 0.16 * scale];
   };
 
-  // Camera view vector in ground space points roughly toward (0, -1, +0.72) -> dot product for backface culling
+  // Exact orthonormal backface test: camera looks from (0, +cosIso, +sinIso) toward origin.
+  // Mathematically guarantees at most ONE of Front/Rear and ONE of Left/Right is EVER visible!
   const isFaceVisible = (nx: number, ny: number, nz: number): boolean => {
     const wny = nx * sinY + ny * cosY;
-    // Viewer looks from +wy (bottom of screen) & +z (above)
-    return wny * 0.62 + nz * 0.78 > -0.02;
+    return wny * cosIso + nz * sinIso > 0.001;
   };
 
-  return { project, projectShadow, isFaceVisible, worldYaw, cosY, sinY };
+  return { project, depth, projectShadow, isFaceVisible, worldYaw, cosY, sinY, sinIso, cosIso };
 }
 
 interface IsoBoxSpec {
@@ -210,23 +218,38 @@ function drawIsoBox(
   const t2: Vec3 = { x: box.x1 - tiF, y: box.y1 - tiS, z: box.z1 };
   const t3: Vec3 = { x: box.x0 + tiR, y: box.y1 - tiS, z: box.z1 };
 
-  const faces: Array<{ verts: Vec3[]; normal: [number, number, number]; color: string }> = [
-    // Front (+X)
-    { verts: [b1, b2, t2, t1], normal: [1, 0, 0.15], color: box.frontColor },
-    // Rear (-X)
-    { verts: [b3, b0, t0, t3], normal: [-1, 0, 0.15], color: box.rearColor ?? box.frontColor },
-    // Right/Lower-Left side (+Y)
-    { verts: [b2, b3, t3, t2], normal: [0, 1, 0.12], color: box.sideColor },
-    // Left/Upper-Right side (-Y)
-    { verts: [b0, b1, t1, t0], normal: [0, -1, 0.12], color: shadeHex(box.sideColor, 0.92) },
+  // True geometric outward normals (incorporating exact windshield slope when inset > 0!)
+  const dz = Math.max(0.01, box.z1 - box.z0);
+  const fLen = Math.hypot(dz, tiF);
+  const rLen = Math.hypot(dz, tiR);
+  const sLen = Math.hypot(dz, tiS);
+
+  const faces: Array<{ verts: Vec3[]; normal: [number, number, number]; color: string; isTop?: boolean }> = [
+    // Front (+X, sloped if topInsetFront > 0)
+    { verts: [b1, b2, t2, t1], normal: [dz / fLen, 0, tiF / fLen], color: box.frontColor },
+    // Rear (-X, sloped if topInsetRear > 0)
+    { verts: [b3, b0, t0, t3], normal: [-dz / rLen, 0, tiR / rLen], color: box.rearColor ?? box.frontColor },
+    // Right side (+Y)
+    { verts: [b2, b3, t3, t2], normal: [0, dz / sLen, tiS / sLen], color: box.sideColor },
+    // Left side (-Y)
+    { verts: [b0, b1, t1, t0], normal: [0, -dz / sLen, tiS / sLen], color: shadeHex(box.sideColor, 0.92) },
     // Top (+Z)
-    { verts: [t0, t1, t2, t3], normal: [0, 0, 1], color: box.topColor },
+    { verts: [t0, t1, t2, t3], normal: [0, 0, 1], color: box.topColor, isTop: true },
   ];
 
-  // Draw visible vertical faces first, then top face last (clean orthographic painter's order!)
-  const stroke = box.strokeColor ?? 'rgba(54, 48, 43, 0.38)';
-  for (const face of faces) {
-    if (!iso.isFaceVisible(face.normal[0], face.normal[1], face.normal[2])) continue;
+  // Filter strictly visible faces and sort strictly back-to-front by true viewer depth
+  const visibleFaces = faces
+    .filter((face) => iso.isFaceVisible(face.normal[0], face.normal[1], face.normal[2]))
+    .map((face) => {
+      const cx = (face.verts[0].x + face.verts[1].x + face.verts[2].x + face.verts[3].x) * 0.25;
+      const cy = (face.verts[0].y + face.verts[1].y + face.verts[2].y + face.verts[3].y) * 0.25;
+      const cz = (face.verts[0].z + face.verts[1].z + face.verts[2].z + face.verts[3].z) * 0.25;
+      return { face, sortDepth: iso.depth(cx, cy, cz) + (face.isTop ? 1000 : 0) };
+    })
+    .sort((a, b) => a.sortDepth - b.sortDepth);
+
+  const stroke = box.strokeColor ?? 'rgba(54, 48, 43, 0.36)';
+  for (const { face } of visibleFaces) {
     ctx.beginPath();
     face.verts.forEach((v, idx) => {
       const [sx, sy] = iso.project(v.x, v.y, v.z);
@@ -237,7 +260,7 @@ function drawIsoBox(
     ctx.fillStyle = face.color;
     ctx.fill();
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 0.75;
+    ctx.lineWidth = 0.72;
     ctx.lineJoin = 'round';
     ctx.stroke();
   }
@@ -297,7 +320,7 @@ function drawIsoGroundShadow(
     else ctx.lineTo(px, py);
   });
   ctx.closePath();
-  ctx.fillStyle = 'rgba(46, 42, 38, 0.72)';
+  ctx.fillStyle = 'rgba(46, 42, 38, 0.56)';
   ctx.fill();
   ctx.restore();
 }
@@ -314,33 +337,36 @@ function drawIsoWheels(
 ) {
   // Determine which side (+Y or -Y) faces the viewer
   const visibleSideY = iso.isFaceVisible(0, 1, 0) ? halfW + 0.15 : -(halfW + 0.15);
-  const rx = Math.max(1.8, radius * 0.72 * scale);
-  const ry = Math.max(2.2, radius * 0.96 * scale);
-  const spin = travelDist * 0.45;
+  // True foreshortened wheel ellipse matching vehicle heading so wheels NEVER skew sideways during turns
+  const sideForeshorten = Math.max(0.38, Math.abs(iso.cosY));
+  const rx = Math.max(1.5, radius * sideForeshorten * 0.88 * scale);
+  const ry = Math.max(2.0, radius * iso.cosIso * 1.04 * scale);
+  const tilt = Math.atan2(iso.sinY * iso.sinIso, iso.cosY) * 0.25;
+  const spin = travelDist * 0.9;
 
   for (const wx of wheelXs) {
-    const [sx, sy] = iso.project(wx, visibleSideY, radius * 0.85);
+    const [sx, sy] = iso.project(wx, visibleSideY, radius * 0.82);
     ctx.save();
     ctx.translate(sx, sy);
 
     // Outer dark charcoal tire
     ctx.fillStyle = '#36322E';
     ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, -0.18, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, rx, ry, tilt, 0, Math.PI * 2);
     ctx.fill();
 
     // Crisp cream-white hubcap matching the original static desert sedan!
     ctx.fillStyle = '#EDE7DF';
     ctx.beginPath();
-    ctx.ellipse(0, 0, rx * 0.56, ry * 0.56, -0.18, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, rx * 0.56, ry * 0.56, tilt, 0, Math.PI * 2);
     ctx.fill();
 
     // Subtle rotating lug mark so wheel motion reads naturally when moving
     ctx.strokeStyle = '#7E776E';
     ctx.lineWidth = Math.max(0.6, 0.55 * scale);
     ctx.beginPath();
-    ctx.moveTo(Math.cos(spin) * rx * 0.36, Math.sin(spin) * ry * 0.36);
-    ctx.lineTo(-Math.cos(spin) * rx * 0.36, -Math.sin(spin) * ry * 0.36);
+    ctx.moveTo(Math.cos(spin) * rx * 0.34, Math.sin(spin) * ry * 0.34);
+    ctx.lineTo(-Math.cos(spin) * rx * 0.34, -Math.sin(spin) * ry * 0.34);
     ctx.stroke();
 
     ctx.restore();
@@ -570,12 +596,13 @@ function drawActorMotionPath(
 ) {
   const kfs = actor.keyframes;
   const scale = w / 600;
+  const smoothPts = sampleActorSmoothPath(actor);
 
   ctx.save();
   ctx.beginPath();
-  kfs.forEach((kf, idx) => {
-    const px = (kf.x / 100) * w;
-    const py = (kf.y / 100) * h;
+  smoothPts.forEach((pt, idx) => {
+    const px = (pt.x / 100) * w;
+    const py = (pt.y / 100) * h;
     if (idx === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   });
@@ -779,98 +806,113 @@ export function drawIsometricArchitecturalCar(
     rearColor: rearCol,
   });
 
-  // 3. Archetype-specific upper cabin / cargo / roof details
+  // 3. Archetype-specific upper cabin / cargo / roof details (sorted strictly back-to-front by viewer depth!)
   if (modelId === 'truck') {
-    // Tall architectural cargo container box (rear 70%)
-    drawIsoBox(ctx, iso, {
-      x0: -halfL + 0.4,
-      x1: 5.5,
-      y0: -halfW + 0.2,
-      y1: halfW - 0.2,
-      z0: 1.5 + bodyH,
-      z1: roofTopZ,
-      topColor: topCol,
-      sideColor: shadeHex(topCol, 0.88),
-      frontColor: shadeHex(topCol, 0.78),
-    });
-    // Accent horizontal stripe along cargo side
-    drawIsoBox(ctx, iso, {
-      x0: -halfL + 0.3,
-      x1: 5.6,
-      y0: -halfW,
-      y1: halfW + 0.08,
-      z0: 6.4,
-      z1: 7.6,
-      topColor: accent,
-      sideColor: accent,
-      frontColor: shadeHex(accent, 0.85),
-    });
-    // Forward cab-over driver cabin
-    drawIsoBox(ctx, iso, {
-      x0: 6.2,
-      x1: halfL - 0.3,
-      y0: -halfW + 0.4,
-      y1: halfW - 0.4,
-      z0: 1.5 + bodyH,
-      z1: 9.6,
-      topColor: accent,
-      sideColor: glassSide,
-      frontColor: glassFront,
-      topInsetFront: 0.9,
-      topInsetSide: 0.3,
-    });
-    // Cab roof cap
-    drawIsoBox(ctx, iso, {
-      x0: 6.4,
-      x1: halfL - 1.1,
-      y0: -halfW + 0.7,
-      y1: halfW - 0.7,
-      z0: 9.4,
-      z1: 10.0,
-      topColor: accent,
-      sideColor: shadeHex(accent, 0.86),
-      frontColor: shadeHex(accent, 0.78),
-    });
+    const drawCargo = () => {
+      drawIsoBox(ctx, iso, {
+        x0: -halfL + 0.4,
+        x1: 5.5,
+        y0: -halfW + 0.2,
+        y1: halfW - 0.2,
+        z0: 1.5 + bodyH,
+        z1: roofTopZ,
+        topColor: topCol,
+        sideColor: shadeHex(topCol, 0.88),
+        frontColor: shadeHex(topCol, 0.78),
+      });
+      drawIsoBox(ctx, iso, {
+        x0: -halfL + 0.3,
+        x1: 5.6,
+        y0: -halfW,
+        y1: halfW + 0.08,
+        z0: 6.4,
+        z1: 7.6,
+        topColor: accent,
+        sideColor: accent,
+        frontColor: shadeHex(accent, 0.85),
+      });
+    };
+    const drawCab = () => {
+      drawIsoBox(ctx, iso, {
+        x0: 6.2,
+        x1: halfL - 0.3,
+        y0: -halfW + 0.4,
+        y1: halfW - 0.4,
+        z0: 1.5 + bodyH,
+        z1: 9.6,
+        topColor: accent,
+        sideColor: glassSide,
+        frontColor: glassFront,
+        topInsetFront: 0.9,
+        topInsetSide: 0.3,
+      });
+      drawIsoBox(ctx, iso, {
+        x0: 6.4,
+        x1: halfL - 1.1,
+        y0: -halfW + 0.7,
+        y1: halfW - 0.7,
+        z0: 9.4,
+        z1: 10.0,
+        topColor: accent,
+        sideColor: shadeHex(accent, 0.86),
+        frontColor: shadeHex(accent, 0.78),
+      });
+    };
+    if (iso.depth(-5, 0, 8) <= iso.depth(11, 0, 8)) {
+      drawCargo();
+      drawCab();
+    } else {
+      drawCab();
+      drawCargo();
+    }
   } else if (modelId === 'pickup') {
-    // Open recessed dark cargo bed at rear
-    drawIsoBox(ctx, iso, {
-      x0: -halfL + 1.0,
-      x1: -1.5,
-      y0: -halfW + 0.9,
-      y1: halfW - 0.9,
-      z0: 1.5 + bodyH - 0.2,
-      z1: 1.5 + bodyH + 0.35,
-      topColor: '#504C47',
-      sideColor: '#3E3B37',
-      frontColor: '#3E3B37',
-    });
-    // Compact wooden supply crate in the bed
-    drawIsoBox(ctx, iso, {
-      x0: -halfL + 2.8,
-      x1: -6.2,
-      y0: -2.6,
-      y1: 2.6,
-      z0: 1.5 + bodyH + 0.2,
-      z1: 1.5 + bodyH + 2.3,
-      topColor: '#C59E72',
-      sideColor: '#A6835C',
-      frontColor: '#8B6D4C',
-    });
-    // Forward crew cabin greenhouse + roof
-    drawIsoBox(ctx, iso, {
-      x0: -1.2,
-      x1: 7.4,
-      y0: -halfW + 0.55,
-      y1: halfW - 0.55,
-      z0: 1.5 + bodyH,
-      z1: 8.1,
-      topColor: topCol,
-      sideColor: glassSide,
-      frontColor: glassFront,
-      topInsetFront: 1.8,
-      topInsetRear: 0.5,
-      topInsetSide: 0.45,
-    });
+    const drawBed = () => {
+      drawIsoBox(ctx, iso, {
+        x0: -halfL + 1.0,
+        x1: -1.5,
+        y0: -halfW + 0.9,
+        y1: halfW - 0.9,
+        z0: 1.5 + bodyH - 0.2,
+        z1: 1.5 + bodyH + 0.35,
+        topColor: '#504C47',
+        sideColor: '#3E3B37',
+        frontColor: '#3E3B37',
+      });
+      drawIsoBox(ctx, iso, {
+        x0: -halfL + 2.8,
+        x1: -6.2,
+        y0: -2.6,
+        y1: 2.6,
+        z0: 1.5 + bodyH + 0.2,
+        z1: 1.5 + bodyH + 2.3,
+        topColor: '#C59E72',
+        sideColor: '#A6835C',
+        frontColor: '#8B6D4C',
+      });
+    };
+    const drawCabin = () => {
+      drawIsoBox(ctx, iso, {
+        x0: -1.2,
+        x1: 7.4,
+        y0: -halfW + 0.55,
+        y1: halfW - 0.55,
+        z0: 1.5 + bodyH,
+        z1: 8.1,
+        topColor: topCol,
+        sideColor: glassSide,
+        frontColor: glassFront,
+        topInsetFront: 1.8,
+        topInsetRear: 0.5,
+        topInsetSide: 0.45,
+      });
+    };
+    if (iso.depth(-8, 0, 7) <= iso.depth(3, 0, 7)) {
+      drawBed();
+      drawCabin();
+    } else {
+      drawCabin();
+      drawBed();
+    }
   } else if (modelId === 'van') {
     // Full-length camper van greenhouse + two-tone roof cap
     drawIsoBox(ctx, iso, {

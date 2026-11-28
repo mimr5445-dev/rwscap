@@ -130,17 +130,21 @@ function createInitialActors(): SceneActor[] {
   const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
   const nw = (x: number) => Number(getHighwayCurbs(x).laneNwY.toFixed(2));
 
-  // Classic desert sedan (exact sibling of the original car) cruising naturally down the lower SE lane & entering station
-  let sedan = createActorFromVault('car', 'sedan', 0, { x: 10, y: se(10) }, 'actor-car-initial', 0);
-  sedan = recordActorKeyframe(sedan, 2.8, 28, se(28) - 2.1, { actionLabel: 'الانعطاف بمدخل المحطة' });
-  sedan = recordActorKeyframe(sedan, 5.4, 40, 56.2, { actionLabel: 'التوقف الهادئ عند المضخة' });
-  sedan = recordActorKeyframe(sedan, 7.6, 40, 56.2, { actionLabel: 'التزود بالوقود' });
-  sedan = recordActorKeyframe(sedan, 9.4, 48, 63.8, { actionLabel: 'الاندماج السلس بالشارع' });
-  sedan = recordActorKeyframe(sedan, 11.8, 72, se(72), { actionLabel: 'استكمال السير في المسار السفلي' });
+  // Classic desert sedan cruising smoothly down the lower SE lane, curving gracefully into the fuel bay
+  // parallel to the canopy (+31°), refueling calmly, and rolling smoothly back onto the SE highway lane!
+  let sedan = createActorFromVault('car', 'sedan', 0, { x: 8, y: se(8) }, 'actor-car-initial', 0);
+  sedan = recordActorKeyframe(sedan, 2.2, 21, se(21), { actionLabel: 'السير السلس في المسار السفلي' });
+  sedan = recordActorKeyframe(sedan, 3.8, 31, 56.6, { actionLabel: 'الانعطاف الطبيعي لمدخل المحطة' });
+  sedan = recordActorKeyframe(sedan, 4.9, 36.5, 56.8, { actionLabel: 'الاستقامة بمحاذاة المضخة' });
+  sedan = recordActorKeyframe(sedan, 5.8, 41.5, 59.0, { actionLabel: 'التوقف الهادئ عند المضخة' });
+  sedan = recordActorKeyframe(sedan, 7.6, 41.5, 59.0, { actionLabel: 'التزود بالوقود' });
+  sedan = recordActorKeyframe(sedan, 8.9, 46.8, 62.6, { actionLabel: 'الخروج المتدرج من الساحة' });
+  sedan = recordActorKeyframe(sedan, 10.1, 53.5, se(53.5), { actionLabel: 'الاندماج السلس بالشارع' });
+  sedan = recordActorKeyframe(sedan, 12.0, 78, se(78), { actionLabel: 'استكمال السير في المسار السفلي' });
 
   // Pickup truck cruising calmly along the opposite upper NW lane (demonstrating two-way lane interaction!)
   let pickup = createActorFromVault('car', 'pickup', 0.4, { x: 88, y: nw(88) }, 'actor-pickup-initial', 1);
-  pickup = recordActorKeyframe(pickup, 11.2, 14, nw(14), { actionLabel: 'مرور طبيعي في المسار العلوي' });
+  pickup = recordActorKeyframe(pickup, 11.4, 14, nw(14), { actionLabel: 'مرور طبيعي في المسار العلوي' });
 
   // Station attendant walking calmly on the raised concrete sidewalk in front of the store
   let attendant = createActorFromVault(
@@ -152,7 +156,7 @@ function createInitialActors(): SceneActor[] {
     0,
   );
   attendant = recordActorKeyframe(attendant, 4.4, 56, 50.8, { actionLabel: 'انتظار على رصيف المتجر' });
-  attendant = recordActorKeyframe(attendant, 7.0, 48, 52.4, { actionLabel: 'مشي هادئ نحو المضخة' });
+  attendant = recordActorKeyframe(attendant, 7.2, 48, 52.4, { actionLabel: 'مشي هادئ نحو المضخة' });
 
   return [sedan, pickup, attendant];
 }
@@ -784,8 +788,14 @@ export default function App() {
           true,
           'country-chapel',
         );
+        c1 = recordActorKeyframe(c1, 3.4, 42, Number(getChapelRoadAY(42).toFixed(2)), {
+          actionLabel: 'الاقتراب من التقاطع',
+        });
         c1 = recordActorKeyframe(c1, 5.4, 55.5, 76.6, { actionLabel: 'عبور تقاطع الطرق الأربعة' });
-        c1 = recordActorKeyframe(c1, 10.4, 88, Number(getChapelRoadBY(88).toFixed(2)), {
+        c1 = recordActorKeyframe(c1, 7.6, 68, Number(getChapelRoadBY(68).toFixed(2)), {
+          actionLabel: 'استكمال الانعطاف السلس',
+        });
+        c1 = recordActorKeyframe(c1, 10.6, 88, Number(getChapelRoadBY(88).toFixed(2)), {
           actionLabel: 'الانعطاف شمالاً شرقاً',
         });
         let c2 = createActorFromLibraryAsset(
