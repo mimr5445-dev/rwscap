@@ -4,8 +4,10 @@ import {
   CarModelId,
   PersonModelId,
   SceneActor,
+  StudioEaseId,
 } from '../types/editor';
 import { easeInOutCubic } from './easing';
+import { evaluateGsapEase } from './studioEngine';
 import { clamp } from './time';
 
 export interface VaultEntry<T extends CarModelId | PersonModelId = CarModelId | PersonModelId> {
@@ -206,11 +208,19 @@ export interface EvaluatedActorPose {
   angleDeg: number;
   isMoving: boolean;
   walkPhase: number;
+  /** Cumulative distance moved in canvas-% (used to spin 3D wheels smoothly) */
+  travelDist: number;
+  /** Normalized velocity estimate (0..1) for speed lines, HUD telemetry & dust trails */
+  speedNorm: number;
   currentSegmentIndex: number;
 }
 
-/** Evaluates an actor's smooth position, orientation, and walk phase at `time` */
-export function evaluateActorAtTime(actor: SceneActor, time: number): EvaluatedActorPose {
+/** Evaluates an actor's smooth position, orientation, walk phase, and GSAP easing at `time` */
+export function evaluateActorAtTime(
+  actor: SceneActor,
+  time: number,
+  motionEase?: StudioEaseId,
+): EvaluatedActorPose {
   const kfs = actor.keyframes;
   if (!kfs || kfs.length === 0 || time < actor.appearTime - 0.001) {
     return {
@@ -220,6 +230,8 @@ export function evaluateActorAtTime(actor: SceneActor, time: number): EvaluatedA
       angleDeg: 28,
       isMoving: false,
       walkPhase: 0,
+      travelDist: 0,
+      speedNorm: 0,
       currentSegmentIndex: -1,
     };
   }
@@ -241,6 +253,8 @@ export function evaluateActorAtTime(actor: SceneActor, time: number): EvaluatedA
       angleDeg: angle,
       isMoving: false,
       walkPhase: 0,
+      travelDist: 0,
+      speedNorm: 0,
       currentSegmentIndex: 0,
     };
   }
@@ -261,12 +275,18 @@ export function evaluateActorAtTime(actor: SceneActor, time: number): EvaluatedA
     if (time <= b.time) {
       const segDur = Math.max(0.001, b.time - a.time);
       const rawT = clamp((time - a.time) / segDur, 0, 1);
-      // Use smooth easeInOutCubic for discrete tap-to-go moves; keep dense live-drawn points linear
-      const eased = segDur >= 0.45 ? easeInOutCubic(rawT) : rawT;
+      // Use GSAP easing (or default cubic) for discrete tap-to-go moves; keep dense live-drawn points linear
+      const eased =
+        segDur >= 0.45
+          ? motionEase
+            ? evaluateGsapEase(motionEase, rawT)
+            : easeInOutCubic(rawT)
+          : rawT;
       const x = a.x + dx * eased;
       const y = a.y + dy * eased;
-      const movedDist = cumulativeDist + segDist * eased;
+      const movedDist = cumulativeDist + segDist * clamp(eased, 0, 1.15);
       const isMoving = segDist > 0.3 && rawT > 0.001 && rawT < 0.999;
+      const speedNorm = isMoving ? clamp((segDist / segDur) / 28, 0.1, 1) : 0;
 
       return {
         visible: true,
@@ -275,6 +295,8 @@ export function evaluateActorAtTime(actor: SceneActor, time: number): EvaluatedA
         angleDeg: lastKnownAngle,
         isMoving,
         walkPhase: movedDist * 0.55,
+        travelDist: movedDist,
+        speedNorm,
         currentSegmentIndex: i,
       };
     }
@@ -290,6 +312,8 @@ export function evaluateActorAtTime(actor: SceneActor, time: number): EvaluatedA
     angleDeg: lastKnownAngle,
     isMoving: false,
     walkPhase: 0,
+    travelDist: cumulativeDist,
+    speedNorm: 0,
     currentSegmentIndex: kfs.length - 1,
   };
 }

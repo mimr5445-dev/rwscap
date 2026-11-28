@@ -62,6 +62,49 @@ export type PersonModelId =
   | 'photographer'
   | 'biker';
 
+export type StudioEngineMode = '3d' | '2d';
+
+export type StudioCameraPresetId =
+  | 'static'
+  | 'follow'
+  | 'hero-reveal'
+  | 'orbit'
+  | 'dolly-push'
+  | 'drone';
+
+export type StudioLightingId = 'noon' | 'sunset' | 'night';
+
+export type StudioFilmStyleId =
+  | 'clean'
+  | 'isometric-3d'
+  | 'blueprint'
+  | 'cyber-hud'
+  | 'synthwave'
+  | 'cinema-35mm'
+  | 'cel-boil';
+
+export type StudioEaseId =
+  | 'power2.inOut'
+  | 'power3.out'
+  | 'back.out'
+  | 'elastic.out'
+  | 'expo.inOut'
+  | 'linear';
+
+export interface StudioConfig {
+  engine: StudioEngineMode;
+  cameraPreset: StudioCameraPresetId;
+  lighting: StudioLightingId;
+  filmStyle: StudioFilmStyleId;
+  motionEase: StudioEaseId;
+  /** Manual Anatomy Reveal exploded assembly factor (0..1) */
+  explodeAmount: number;
+  /** Automatic GSAP-eased Anatomy Reveal explode & snap-back beat */
+  autoExplodePulse: boolean;
+  /** 3D atmospheric dust & light motes */
+  particles: boolean;
+}
+
 export interface ActorKeyframe {
   /** Timeline timestamp in seconds */
   time: number;
@@ -224,6 +267,7 @@ export interface ProjectState {
   stickers: StickerItem[];
   overlays: OverlayItem[];
   sceneActors?: SceneActor[];
+  studioConfig?: StudioConfig;
   mutedMain: boolean;
   coverTime: number;
   customCoverUrl?: string;
@@ -261,6 +305,17 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   sharpen: 0,
   temperature: 0,
   vignette: 0,
+};
+
+export const DEFAULT_STUDIO_CONFIG: StudioConfig = {
+  engine: '3d',
+  cameraPreset: 'static',
+  lighting: 'noon',
+  filmStyle: 'isometric-3d',
+  motionEase: 'power2.inOut',
+  explodeAmount: 0,
+  autoExplodePulse: false,
+  particles: true,
 };
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {

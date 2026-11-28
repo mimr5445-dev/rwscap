@@ -3,6 +3,7 @@ import {
   AspectRatioId,
   BackgroundConfig,
   DEFAULT_CLIP_TRANSFORM,
+  DEFAULT_STUDIO_CONFIG,
   FilterId,
   FilterState,
   OverlayItem,
@@ -18,6 +19,15 @@ import {
   computeTransitionWindow,
 } from './easing';
 import { ActorRenderOptions, renderSceneActors } from './actorRenderer';
+import {
+  evaluateStudioCameraAtTime,
+  evaluateStudioExplode,
+} from './studioEngine';
+import {
+  renderStudioAtmosphereAndStyle,
+  renderStudioEditorGuides,
+} from './studioStylesRenderer';
+import { threeStudioRenderer } from './threeStudioRenderer';
 
 export interface ActiveClipInfo {
   clip: VideoClip;
@@ -634,6 +644,37 @@ export function renderCompositeFrame(
   // 1. Background fill
   drawBackground(ctx, w, h, state.background, state, currentTime, mediaCache);
 
+  const studioConfig = state.studioConfig
+    ? { ...DEFAULT_STUDIO_CONFIG, ...state.studioConfig }
+    : DEFAULT_STUDIO_CONFIG;
+  const totalDur = getTotalDuration(state.clips);
+  const studioActors = state.sceneActors ?? [];
+  const studioCamera = evaluateStudioCameraAtTime(
+    studioConfig,
+    studioActors,
+    actorOptions?.selectedActorId,
+    currentTime,
+    totalDur,
+  );
+  const explodeFactor = evaluateStudioExplode(studioConfig, currentTime, totalDur);
+  const hasCameraMotion =
+    studioCamera.zoom !== 1 ||
+    studioCamera.panX !== 0 ||
+    studioCamera.panY !== 0 ||
+    studioCamera.tiltDeg !== 0;
+
+  // Wrap backdrop + studio actors inside the deterministic GSAP Camera Director transform
+  ctx.save();
+  if (hasCameraMotion) {
+    ctx.translate(w / 2, h / 2);
+    if (studioCamera.tiltDeg !== 0) {
+      ctx.rotate((studioCamera.tiltDeg * Math.PI) / 180);
+    }
+    ctx.scale(studioCamera.zoom, studioCamera.zoom);
+    ctx.translate((studioCamera.panX / 100) * w, (studioCamera.panY / 100) * h);
+    ctx.translate(-w / 2, -h / 2);
+  }
+
   // 2. Main video / image / demo clip layer with transitions, transforms, clip motion & filters
   const active = getActiveClipAtTime(state.clips, currentTime);
   const activeTransition = computeTransitionWindow(state.clips, currentTime);
@@ -713,9 +754,63 @@ export function renderCompositeFrame(
     ctx.fillRect(0, 0, w, h);
   }
 
-  // 4.5. Interactive Studio Scene Actors (cars & characters with timed motion paths)
-  if (state.sceneActors && state.sceneActors.length > 0) {
-    renderSceneActors(ctx, w, h, state.sceneActors, currentTime, actorOptions);
+  // 4.5. Interactive Studio Scene Actors (Real Three.js 3D WebGL Engine with seamless 2D fallback)
+  if (studioActors.length > 0) {
+    let rendered3D = false;
+    if (studioConfig.engine === '3d') {
+      rendered3D = threeStudioRenderer.renderOntoCanvas(
+        ctx,
+        w,
+        h,
+        studioActors,
+        currentTime,
+        studioConfig,
+        studioCamera,
+        explodeFactor,
+      );
+    }
+
+    if (rendered3D) {
+      if (actorOptions?.showGuides) {
+        renderStudioEditorGuides(
+          ctx,
+          w,
+          h,
+          studioActors,
+          currentTime,
+          studioConfig,
+          actorOptions.selectedActorId,
+          actorOptions.tapRipple,
+        );
+      }
+    } else {
+      renderSceneActors(ctx, w, h, studioActors, currentTime, {
+        ...actorOptions,
+        motionEase: studioConfig.motionEase,
+      });
+    }
+  }
+
+  // Close GSAP Camera Director transform so screen-space film styles & HUD lock cleanly to frame edges
+  ctx.restore();
+
+  // 4.8. Lighting Atmosphere & Motion-Design Film Styles (mg-styles-15 / lemo-opuscar / Anatomy)
+  if (
+    studioActors.length > 0 ||
+    studioConfig.lighting !== 'noon' ||
+    studioConfig.filmStyle !== 'clean'
+  ) {
+    renderStudioAtmosphereAndStyle(
+      ctx,
+      w,
+      h,
+      studioConfig,
+      studioActors,
+      actorOptions?.selectedActorId,
+      currentTime,
+      explodeFactor,
+      studioCamera,
+    );
   }
 
   // 5. Overlays (PIP)

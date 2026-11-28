@@ -6,13 +6,14 @@
 ## حقائق المشروع المؤكدة (Verified Facts)
 
 - **المنتج**: `RWSCap` — محرر فيديو عربي احترافي متجاوب للهواتف بواجهة CapCut المظلمة (React 19 + TypeScript 5.7 + Vite 6 + Tailwind CSS v4).
-- **الفرع النشط**: `arena/316aab97-rwscap` · طلب السحب المفتوح: **PR #3** (`https://github.com/mimr5445-dev/rwscap/pull/3`) بعد دمج PR #1 وPR #2 في `main`.
+- **الفرع النشط**: `arena/316aab97-rwscap` · بعد دمج PRs #1–#5 في `main`.
 - **خادم التطوير**: `npm run dev` يعمل على `0.0.0.0:5173` مع `server.allowedHosts: true` في `vite.config.ts` لدعم المعاينة المباشرة.
-- **استوديو المشاهد التفاعلي (Interactive Scene Studio)**:
+- **استوديو المشاهد ثلاثي الأبعاد (`Three.js` + `GSAP` + `Anatomy Reveal` + `Shotcraft` + `MG-Styles-15`)**:
   - `public/scenes/desert-station.jpg`: صورة محطة الصحراء المرفقة (`736×981` بنسبة `3:4`) كخلفية مشهد الاستوديو الافتراضية.
-  - `src/utils/sceneActors.ts`: خزنة السيارات (6 مركبات) وخزنة الأشخاص (6 شخصيات)، محرك التقييم الزمني للحركة (`evaluateActorAtTime`)، التوجيه بالمس مع حساب زمن الوصول التلقائي (`addActorTapWaypoint`)، تسجيل المسار الحي (`recordActorKeyframe`)، وسجل الإجراءات الزمني (`buildActionTimelineLog`).
-  - `src/utils/actorRenderer.ts`: رسّام Canvas 2D متناغم مع أسلوب المحطة الصحراوية بظلال مطابقة لزاوية الإضاءة، التفاف تلقائي للسيارات، حركة مشي للأشخاص، ومسارات توجيه سماوية تختفي تلقائياً عند التصدير.
-  - `src/components/panels/StudioPanel.tsx`: واجهة خزنة السيارات والأشخاص وسجل الإجراءات المسجلة بالوقت وتبديل خلفية المشهد وتمديد المدة.
+  - `src/utils/threeStudioRenderer.ts`: محرك **Three.js WebGL 3D** حقيقي (Offscreen شفاف مدمج داخل Canvas المعاينة وتصدير `.webm`) لبناء كل 6 سيارات (عجلات دوّارة، مصابيح ليلية، أضواء دورية) و6 شخصيات (أطراف مشي متحركة وإكسسوارات 3D) مع **تفكيك الأجزاء 3D (`Anatomy Reveal`)** وإضاءة 3D ديناميكية (`نهار / غروب / ليل`) وجسيمات غبار صحراوية 3D، مع تراجع سلس لوضع `2D` عند غياب WebGL.
+  - `src/utils/studioEngine.ts`: محرك الإخراج الحتمي المعتمد على **GSAP (`gsap.parseEase`)** لـ 6 منحنيات حركة، و6 لقطات كاميرا سينمائية (`كاميرا ثابتة / تتبع العنصر / افتتاحية سينمائية / دوران 360° / دولي زوم / طيران درون`)، وتحويل عكسي دقيق لإحداثيات اللمس (`screenPercentToScenePercent`)، و4 سيناريوهات **إخراج تلقائي بضغطة واحدة**.
+  - `src/utils/studioStylesRenderer.ts`: 7 أساليب بصرية مستوحاة من `mg-styles-15` و`lemo-opuscar` و`Anatomy` (`إيزومتري 3D`, `نقي`, `مخطط تفكيكي`, `رادار HUD`, `سينثويف 80s`, `فيلم 35mm`, `خطوط حركة`) مدمجة في المعاينة والتصدير.
+  - `src/utils/sceneActors.ts` و`src/utils/actorRenderer.ts` و`src/components/panels/StudioPanel.tsx`: خزنة السيارات (6) والأشخاص (6)، لوحة الإخراج 3D بـ 4 تبويبات وحركات دخول GSAP، التوجيه بالمس، تسجيل المسار الحي، وسجل الإجراءات الزمني.
 - **معمارية الكود الاحترافية**:
   - `src/types/editor.ts`: نماذج البيانات الاحترافية (انتقالات المقاطع، التحويل المكاني، تحريك المقاطع وKen Burns، تحريك النصوص/الملصقات، تجميد الإطار، وتلاشي الصوت).
   - `src/utils/easing.ts`: منحنيات تخفيف مقيدة (`easeOutCubic`, `easeInOutCubic`, `easeOutBack`)، محرك حركة الطبقات (`typewriter`, `pop`, `slide-up`, `fade`)، حركة المقاطع (`ken-burns` وغيرها)، كشف نافذة الانتقالات، والمحاذاة المغناطيسية 50%.
@@ -23,7 +24,7 @@
   - `src/utils/exportVideo.ts`: مصدّر فيديو + صوت حقيقي عبر `Canvas.captureStream` + `Web Audio MediaStream` + `MediaRecorder` (.webm) مع تحرير تلقائي للذاكرة.
   - `src/components/panels/`: `TransitionPanel`, `TransformPanel`, `AnimationPanel`, `TextPanel` (مع تعديل فوري وتحريك), `StickersPanel` (مع تحريك), `AudioPanel` (مع تلاشي صوتي), بالإضافة إلى ألواح CapCut الأصلية.
 - **نظام المهارات المدمج**: **126 مهارة (`SKILL.md`)** عبر 8 حزم + 12 قاعدة هندسية + خادم `blender-mcp` + حزمة `mg-styles-15` تحت `.agents/` (بما في ذلك حزمة `video-motion-repos` من GitHub: `anatomy-reveal`, `anatomy`, `blender-mcp`, `video-shotcraft`, `huashu-motion`, `animate`, `lemo-opuscar`, `mg-styles-15`) + مكتبتا **`three` (`@types/three`)** و**`gsap`** في `package.json`. مفهرسة في `.agents/skills/registry.json` و`.agents/skills/video-motion-repos/CATALOG.md`.
-- **الاختبارات والتحقق**: Vitest مُعدّ (`npm test`) بـ **38 اختباراً** للوحدات النقية + `npm run typecheck` + `npm run build`.
+- **الاختبارات والتحقق**: Vitest مُعدّ (`npm test` مع `vitest.config.ts`) بـ **45 اختباراً** للوحدات النقية + `npm run typecheck` + `npm run build`.
 
 ## حدود البيئة المعروفة (Environment Facts)
 

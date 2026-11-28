@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ProjectState } from '../types/editor';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
+import { DEFAULT_STUDIO_CONFIG, ProjectState } from '../types/editor';
 import {
   getAspectDimensions,
   MediaElementCache,
@@ -7,6 +8,10 @@ import {
 } from '../utils/demoRenderer';
 import { snapCoordinate } from '../utils/easing';
 import { evaluateActorAtTime } from '../utils/sceneActors';
+import {
+  evaluateStudioCameraAtTime,
+  screenPercentToScenePercent,
+} from '../utils/studioEngine';
 import { clamp, formatTimecode } from '../utils/time';
 import { CloseIcon, PauseOutlineIcon, PlayOutlineIcon } from './icons/CapCutIcons';
 
@@ -31,6 +36,7 @@ interface PreviewStageProps {
   isRecordingMotion: boolean;
   onSelectActor: (id: string | null) => void;
   onToggleRecordMotion: () => void;
+  onToggleStudioEngine: () => void;
   onOpenStudioVault: () => void;
   onMoveActorAtCurrentTime: (actorId: string, x: number, y: number) => void;
   onTapSceneDestination: (actorId: string, x: number, y: number) => void;
@@ -59,6 +65,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
   isRecordingMotion,
   onSelectActor,
   onToggleRecordMotion,
+  onToggleStudioEngine,
   onOpenStudioVault,
   onMoveActorAtCurrentTime,
   onTapSceneDestination,
@@ -69,6 +76,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fullCanvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const studioBarRef = useRef<HTMLDivElement>(null);
 
   const [dragging, setDragging] = useState<{
     kind: 'text' | 'sticker' | 'actor';
@@ -86,7 +94,34 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
 
   const dims = getAspectDimensions(state.aspectRatio);
   const actors = state.sceneActors ?? [];
+  const studioConfig = state.studioConfig ?? DEFAULT_STUDIO_CONFIG;
   const selectedActor = actors.find((a) => a.id === selectedActorId) || null;
+  const activeCamera = useMemo(
+    () =>
+      evaluateStudioCameraAtTime(
+        studioConfig,
+        actors,
+        selectedActorId,
+        currentTime,
+        totalDuration,
+      ),
+    [studioConfig, actors, selectedActorId, currentTime, totalDuration],
+  );
+
+  // Subtle GSAP entrance for the floating Studio Director bar
+  useEffect(() => {
+    const bar = studioBarRef.current;
+    if (!bar || typeof window === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const tween = gsap.fromTo(
+      bar,
+      { opacity: 0, y: 12 },
+      { opacity: 1, y: 0, duration: 0.42, ease: 'power3.out', clearProps: 'transform,opacity' },
+    );
+    return () => {
+      tween.kill();
+    };
+  }, []);
 
   // Animate tap destination ripple cleanly (~420ms)
   const triggerTapRipple = (x: number, y: number) => {
@@ -195,12 +230,12 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     return { x, y };
   };
 
-  /** Hit-test visible studio actors (closest within touch radius wins) */
+  /** Hit-test visible studio actors in scene coordinates (closest within touch radius wins) */
   const hitTestActor = (xPct: number, yPct: number): string | null => {
     let bestId: string | null = null;
     let bestDist = 9.5; // generous touch radius in %
     for (const actor of actors) {
-      const pose = evaluateActorAtTime(actor, currentTime);
+      const pose = evaluateActorAtTime(actor, currentTime, studioConfig.motionEase);
       if (!pose.visible) continue;
       const dist = Math.hypot(pose.x - xPct, pose.y - yPct);
       if (dist < bestDist) {
@@ -214,8 +249,9 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     // Ignore clicks on floating HUD buttons
     if ((e.target as HTMLElement).closest('button')) return;
-    const pos = clientToCanvasPercent(e.clientX, e.clientY);
-    if (!pos) return;
+    const rawPos = clientToCanvasPercent(e.clientX, e.clientY);
+    if (!rawPos) return;
+    const pos = screenPercentToScenePercent(rawPos.x, rawPos.y, activeCamera);
 
     const hitActorId = hitTestActor(pos.x, pos.y);
     if (hitActorId) {
@@ -271,10 +307,11 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     }
 
     if (dragging.kind === 'actor') {
+      const scenePos = screenPercentToScenePercent(pos.x, pos.y, activeCamera);
       if (dragging.liveRecording) {
-        onLiveDragMove(dragging.id, pos.x, pos.y);
+        onLiveDragMove(dragging.id, scenePos.x, scenePos.y);
       } else if (distPx > 3) {
-        onMoveActorAtCurrentTime(dragging.id, pos.x, pos.y);
+        onMoveActorAtCurrentTime(dragging.id, scenePos.x, scenePos.y);
       }
       return;
     }
@@ -429,18 +466,32 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
           })}
         </div>
 
-        {/* Compact Floating Studio Director Controls (1-tap Vault + Live Touch Recording) */}
+        {/* Compact Floating Studio Director Controls (Three.js 3D/2D + Vault + Live Touch Recording) */}
         <div
+          ref={studioBarRef}
           dir="rtl"
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#141414]/85 backdrop-blur-md border border-white/12 shadow-lg max-w-[95%]"
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#141414]/88 backdrop-blur-md border border-white/12 shadow-lg max-w-[96%]"
           onClick={(e) => e.stopPropagation()}
         >
+          <button
+            type="button"
+            onClick={onToggleStudioEngine}
+            title="التبديل بين محرك Three.js 3D ووضع 2D"
+            className={`px-2 py-1 rounded-full text-[10.5px] font-bold tracking-wide whitespace-nowrap transition-colors cursor-pointer ${
+              studioConfig.engine === '3d'
+                ? 'bg-[#163D47] text-[#5CEEFF] border border-[#00CAE0]/70'
+                : 'bg-[#26282C] text-[#BDBDBD] border border-white/10'
+            }`}
+          >
+            {studioConfig.engine === '3d' ? '3D' : '2D'}
+          </button>
+
           <button
             type="button"
             onClick={onOpenStudioVault}
             className="px-2.5 py-1 rounded-full bg-[#00CAE0] hover:bg-[#19D4E8] text-[#09181C] font-semibold text-[11px] whitespace-nowrap cursor-pointer transition-colors"
           >
-            خزنة السيارات والأشخاص
+            الإخراج والخزنة
           </button>
 
           <button
@@ -456,7 +507,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
           </button>
 
           {selectedActor && (
-            <span className="hidden sm:inline text-[10.5px] text-[#B8D8DE] truncate max-w-[130px] pl-1">
+            <span className="hidden sm:inline text-[10.5px] text-[#B8D8DE] truncate max-w-[120px] pl-1">
               {isRecordingMotion ? `اسحب «${selectedActor.name}»` : `المس لتوجيه «${selectedActor.name}»`}
             </span>
           )}
