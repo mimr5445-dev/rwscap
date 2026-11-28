@@ -8,8 +8,10 @@
 - **المنتج**: `RWSCap` — محرر فيديو عربي احترافي متجاوب للهواتف بواجهة CapCut المظلمة (React 19 + TypeScript 5.7 + Vite 6 + Tailwind CSS v4).
 - **الفرع النشط**: `arena/316aab97-rwscap` · بعد دمج PRs #1–#7 في `main`.
 - **خادم التطوير**: `npm run dev` يعمل على `0.0.0.0:5173` مع `server.allowedHosts: true` في `vite.config.ts` لدعم المعاينة المباشرة.
-- **مكتبة الآليات والأشخاص والأصوات + فيزياء الطريق والرصيف (`Task 8`)**:
-  - `public/manifest/vehicles-people-library.json` + `src/utils/assetLibrary.ts`: ملف مخصص مستقل للآليات (8 أشكال: سيدان، بيك-أب، دفع رباعي SUV، شاحنة نقل، فان رحلات، كوبيه رياضية، دورية، دراجة صحراوية) والأشخاص (6) مع **12 ملف صوتي إجرائي مرافق بجانب كل أصل**، وعمليات **إنشاء أصل جديد وحذف أصول** وحفظ دائم في `localStorage` (`rwscap-asset-library-v1`) وتصدير/استيراد JSON.
+- **مكتبة المشاهد (5 خلفيات) + الآليات والأشخاص والمباني + فيزياء الطريق والرصيف**:
+  - `src/utils/sceneCatalog.ts` + `public/scenes/{desert-station,desert-station-clean,night-farm,country-chapel,smart-campus-3d,highway-convoy}.jpg`: معرض 5 مشاهد استوديو جاهزة (`محطة وقود الصحراء`, `مزرعة الليل الإيزومترية`, `تقاطع الكنيسة والسهول`, `المجمّع الذكي 3D HUD`, `موكب الطريق السريع التكتيكي`) مع معايرة مسارات وطرق مستقلة لكل مشهد وتبديل تلقائي لنسبة العرض والإضاءة والأسلوب.
+  - `public/assets/isometric-buildings-kit.jpg` + `public/assets/props/{house-dark,townhouse-dark,villa-dark,street-lamp,iso-tree,park-bench,trash-bin}.png`: 7 أصول مباني وعناصر إيزومترية داكنة مستخرجة بخلفية شفافة RGBA PNG قابلة للوضع والتحجيم والتوقيت فوق أي مشهد.
+  - `public/manifest/vehicles-people-library.json` + `src/utils/assetLibrary.ts`: ملف مخصص مستقل للآليات (**11 آلية** بـ 8 أشكال، تشمل السيدان القرمزية الريفية والـ SUV التكتيكي الكحلي والسيدان البيضاء الإيزومترية) والأشخاص (**7 شخصيات** تشمل العميل التكتيكي القرمزي) والمباني/العناصر (**7 أصول PNG شفافة**) مع **12 ملف صوتي إجرائي مرافق**، وعمليات **إنشاء أصل جديد وحذف أصول** وحفظ دائم في `localStorage` (`rwscap-asset-library-v2`) وتصدير/استيراد JSON.
   - `public/scenes/desert-station-clean.jpg` (`736×981`): نسخة نظيفة من محطة الصحراء تمت فيها إزالة السيارة الثابتة وظلها مع الحفاظ على عمود الكهرباء والأسلاك، مع مبدّل «إخفاء الثابتة» (`hideStaticCar`) للمقارنة أو الإخفاء الفوري.
   - `src/utils/roadPhysics.ts`: معايرة دقيقة لخط ومساري شارع محطة الصحراء (`32.7°`، مسار سفلي ذهاب ومسار علوي إياب، ساحة وقود مقوسة، تفادي مضخات الوقود ومبنى المتجر)، منع مطلق لصعود الآليات على الرصيف (`constrainVehicleToRoad`)، توجيه منعطفات المحطة تلقائياً (`buildNaturalRoadRoute`)، وحساس تباعد وفرملة بين المركبات (`computeTrafficYieldMap`).
   - `src/utils/actorRenderer.ts` و`src/utils/threeStudioRenderer.ts`: إعادة معايرة كاملة لأسلوب الرسم 2D والـ 3D ليطابق السيارة الثابتة الأصلية في الخلفية (تظليل إيزومتري مطفي، ظل أرضي مسطح موحّد الاتجاه، نوافذ رمادية سماوية، إطارات بحواف كريمية، مقاس متناسب مع حارة واحدة، وسرعة طبيعية هادئة مع فرملة ناعمة).
@@ -34,7 +36,7 @@
   - `.agents/skills/ai-motion-production-architect/SKILL.md`: المهارة الكاملة مسجّلة في `.agents/skills/registry.json` (**127 مهارة** عبر 9 حزم) وموجّهة في `AGENTS.md`.
   - `public/manifest/{video-manifest,assets-catalog,templates-catalog,review-log}.json` + `public/manifest-viewer.html`: بنية Video Manifest معيارية مفصولة عن البيانات مع عارض HTML تفاعلي (`/manifest-viewer.html`).
   - `src/utils/productionManifest.ts`: المشهد المرجعي الكامل (`desert-station-reference`) + 3 قوالب قابلة لإعادة الاستخدام بفصل المحتوى عن الحركة + مدقق **Video Director QA** الآلي (`runVideoDirectorAudit`) الملتزم بحالات `PASS / FAIL / NOT_TESTED / NOT_APPLICABLE` مدمج في تبويب «قوالب/QA» داخل `StudioPanel.tsx`.
-- **الاختبارات والتحقق**: Vitest مُعدّ (`npm test` مع `vitest.config.ts`) بـ **57 اختباراً** للوحدات النقية + `npm run typecheck` + `npm run build`.
+- **الاختبارات والتحقق**: Vitest مُعدّ (`npm test` مع `vitest.config.ts`) بـ **59 اختباراً** للوحدات النقية + `npm run typecheck` + `npm run build`.
 
 ## حدود البيئة المعروفة (Environment Facts)
 

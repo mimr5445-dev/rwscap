@@ -6,7 +6,9 @@ import {
   CarModelId,
   LibraryAsset,
   PersonModelId,
+  PropModelId,
   SceneActor,
+  SceneBackdropId,
   StudioEaseId,
 } from '../types/editor';
 import {
@@ -22,13 +24,17 @@ import {
   constrainPersonToWalkway,
   constrainVehicleToRoad,
   describeRoadZone,
+  getDefaultSpawnForScene,
   getHighwayCurbs,
   lerpAngleDeg,
 } from './roadPhysics';
+import { getScenePreset } from './sceneCatalog';
 import { evaluateGsapEase } from './studioEngine';
 import { clamp } from './time';
 
-export interface VaultEntry<T extends CarModelId | PersonModelId = CarModelId | PersonModelId> {
+export interface VaultEntry<
+  T extends CarModelId | PersonModelId | PropModelId = CarModelId | PersonModelId,
+> {
   id: string;
   kind: ActorKind;
   modelId: T;
@@ -39,33 +45,41 @@ export interface VaultEntry<T extends CarModelId | PersonModelId = CarModelId | 
   defaultScale: number;
   defaultSpeed: number; // natural canvas-% per second
   soundId: ActorSoundId;
+  spriteUrl?: string;
 }
 
-export const CAR_VAULT: VaultEntry<CarModelId>[] = DEFAULT_VEHICLES_LIBRARY.map((v) => ({
-  id: v.id,
-  kind: 'car',
-  modelId: v.modelId as CarModelId,
-  name: v.name,
-  subtitle: v.subtitle,
-  primaryColor: v.primaryColor,
-  accentColor: v.accentColor,
-  defaultScale: v.defaultScale,
-  defaultSpeed: v.defaultSpeed,
-  soundId: v.soundId,
-}));
+function uniqueByModelId<T extends CarModelId | PersonModelId>(
+  items: LibraryAsset[],
+): VaultEntry<T>[] {
+  const seen = new Set<string>();
+  const out: VaultEntry<T>[] = [];
+  for (const item of items) {
+    if (seen.has(item.modelId)) continue;
+    seen.add(item.modelId);
+    out.push({
+      id: item.id,
+      kind: item.kind,
+      modelId: item.modelId as T,
+      name: item.name,
+      subtitle: item.subtitle,
+      primaryColor: item.primaryColor,
+      accentColor: item.accentColor,
+      defaultScale: item.defaultScale,
+      defaultSpeed: item.defaultSpeed,
+      soundId: item.soundId,
+      spriteUrl: item.spriteUrl,
+    });
+  }
+  return out;
+}
 
-export const PERSON_VAULT: VaultEntry<PersonModelId>[] = DEFAULT_PEOPLE_LIBRARY.map((p) => ({
-  id: p.id,
-  kind: 'person',
-  modelId: p.modelId as PersonModelId,
-  name: p.name,
-  subtitle: p.subtitle,
-  primaryColor: p.primaryColor,
-  accentColor: p.accentColor,
-  defaultScale: p.defaultScale,
-  defaultSpeed: p.defaultSpeed,
-  soundId: p.soundId,
-}));
+export const CAR_VAULT: VaultEntry<CarModelId>[] = uniqueByModelId<CarModelId>(
+  DEFAULT_VEHICLES_LIBRARY,
+);
+
+export const PERSON_VAULT: VaultEntry<PersonModelId>[] = uniqueByModelId<PersonModelId>(
+  DEFAULT_PEOPLE_LIBRARY,
+);
 
 export const DESERT_STATION_SCENE_URL = '/scenes/desert-station.jpg';
 export const DESERT_STATION_CLEAN_SCENE_URL = '/scenes/desert-station-clean.jpg';
@@ -103,23 +117,39 @@ export function createActorFromLibraryAsset(
   customId?: string,
   existingCount = 0,
   enforceRoadPhysics = true,
+  sceneId: SceneBackdropId = 'desert-station',
 ): SceneActor {
-  const presets = asset.kind === 'car' ? CAR_SPAWN_POINTS : PERSON_SPAWN_POINTS;
-  const fallback = presets[existingCount % presets.length];
+  const fallback =
+    sceneId === 'desert-station' && asset.kind !== 'prop'
+      ? (asset.kind === 'car' ? CAR_SPAWN_POINTS : PERSON_SPAWN_POINTS)[
+          existingCount % (asset.kind === 'car' ? CAR_SPAWN_POINTS.length : PERSON_SPAWN_POINTS.length)
+        ]
+      : getDefaultSpawnForScene(asset.kind, existingCount, sceneId);
+
   let x = clamp(Number((spawnPos?.x ?? fallback.x).toFixed(2)), 4, 96);
   let y = clamp(Number((spawnPos?.y ?? fallback.y).toFixed(2)), 8, 95);
 
-  if (enforceRoadPhysics) {
+  if (enforceRoadPhysics && asset.kind !== 'prop') {
     if (asset.kind === 'car') {
-      const safe = constrainVehicleToRoad(x, y);
+      const safe = constrainVehicleToRoad(x, y, undefined, sceneId);
       x = safe.x;
       y = safe.y;
     } else {
-      const safe = constrainPersonToWalkway(x, y);
+      const safe = constrainPersonToWalkway(x, y, sceneId);
       x = safe.x;
       y = safe.y;
     }
   }
+
+  // Auto-adjust vehicle/person scale gently to match camera altitude of non-desert scenes
+  const scenePreset = getScenePreset(sceneId);
+  const scaleMult =
+    asset.kind === 'car'
+      ? scenePreset.recommendedVehicleScale
+      : asset.kind === 'person'
+        ? scenePreset.recommendedPersonScale
+        : 1;
+  const computedScale = Number(clamp(asset.defaultScale * scaleMult, 0.5, 1.8).toFixed(2));
 
   const safeStart = Math.max(0, Number(startTime.toFixed(2)));
   return {
@@ -132,7 +162,8 @@ export function createActorFromLibraryAsset(
     accentColor: asset.accentColor,
     soundId: asset.soundId ?? getDefaultSoundForModel(asset.kind, asset.modelId),
     customSoundUrl: asset.customSoundUrl,
-    scale: asset.defaultScale,
+    spriteUrl: asset.spriteUrl,
+    scale: computedScale,
     speed: asset.defaultSpeed,
     appearTime: safeStart,
     keyframes: [{ time: safeStart, x, y, actionLabel: 'ظهور في المشهد' }],
@@ -365,19 +396,25 @@ export function recordActorKeyframe(
   time: number,
   x: number,
   y: number,
-  options?: { truncateFuture?: boolean; actionLabel?: string; enforceRoadPhysics?: boolean },
+  options?: {
+    truncateFuture?: boolean;
+    actionLabel?: string;
+    enforceRoadPhysics?: boolean;
+    sceneId?: SceneBackdropId;
+  },
 ): SceneActor {
   const safeT = Math.max(0, Number(time.toFixed(2)));
   let safeX = clamp(Number(x.toFixed(2)), 4, 96);
   let safeY = clamp(Number(y.toFixed(2)), 8, 95);
 
-  if (options?.enforceRoadPhysics) {
+  if (options?.enforceRoadPhysics && actor.kind !== 'prop') {
+    const sid = options.sceneId ?? 'desert-station';
     if (actor.kind === 'car') {
-      const constrained = constrainVehicleToRoad(safeX, safeY);
+      const constrained = constrainVehicleToRoad(safeX, safeY, undefined, sid);
       safeX = constrained.x;
       safeY = constrained.y;
     } else {
-      const constrained = constrainPersonToWalkway(safeX, safeY);
+      const constrained = constrainPersonToWalkway(safeX, safeY, sid);
       safeX = constrained.x;
       safeY = constrained.y;
     }
@@ -432,9 +469,26 @@ export function addActorTapWaypoint(
   targetY: number,
   maxDuration: number,
   enforceRoadPhysics = true,
+  sceneId: SceneBackdropId = 'desert-station',
 ): { actor: SceneActor; arrivalTime: number; spotLabel: string; clampedToRoad: boolean } {
   const safeFrom = clamp(Number(fromTime.toFixed(2)), 0, Math.max(0.5, maxDuration - 0.3));
   const startPose = evaluateActorAtTime(actor, safeFrom);
+
+  // Placed buildings & street props reposition instantly at current timestamp rather than driving!
+  if (actor.kind === 'prop') {
+    const px = clamp(Number(targetX.toFixed(2)), 5, 95);
+    const py = clamp(Number(targetY.toFixed(2)), 8, 94);
+    const moved = recordActorKeyframe(actor, safeFrom, px, py, {
+      truncateFuture: true,
+      actionLabel: 'تعديل موقع المبنى/العنصر',
+    });
+    return {
+      actor: moved,
+      arrivalTime: safeFrom,
+      spotLabel: 'موقع العنصر الجديد',
+      clampedToRoad: false,
+    };
+  }
 
   let routePoints: Array<{ x: number; y: number }>;
   let clampedToRoad = false;
@@ -445,6 +499,7 @@ export function addActorTapWaypoint(
       { x: startPose.x, y: startPose.y },
       { x: targetX, y: targetY },
       actor.kind,
+      sceneId,
     );
     routePoints = route.points;
     clampedToRoad = route.clamped;
@@ -453,7 +508,7 @@ export function addActorTapWaypoint(
     const sx = clamp(Number(targetX.toFixed(2)), 4, 96);
     const sy = clamp(Number(targetY.toFixed(2)), 8, 95);
     routePoints = [{ x: sx, y: sy }];
-    spotLabel = describeRoadZone(sx, sy, actor.kind);
+    spotLabel = describeRoadZone(sx, sy, actor.kind, sceneId);
   }
 
   // Compute total visual route length across all segments

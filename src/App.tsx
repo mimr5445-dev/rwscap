@@ -12,6 +12,7 @@ import {
   LibraryAsset,
   ProjectState,
   SceneActor,
+  SceneBackdropId,
   StudioConfig,
   VideoClip,
 } from './types/editor';
@@ -26,7 +27,14 @@ import {
   loadAssetLibraryFromStorage,
   saveAssetLibraryToStorage,
 } from './utils/assetLibrary';
-import { getHighwayCurbs } from './utils/roadPhysics';
+import {
+  CONVOY_ROAD_SLOPE,
+  getChapelRoadAY,
+  getChapelRoadBY,
+  getHighwayCurbs,
+  getNightFarmRoadCenterY,
+} from './utils/roadPhysics';
+import { detectSceneBackdropId, getScenePreset } from './utils/sceneCatalog';
 import {
   extractVideoMetadataAndThumbs,
   generateDemoThumbnails,
@@ -423,6 +431,7 @@ export default function App() {
 
   // ===== INTERACTIVE SCENE STUDIO & ASSET LIBRARY HANDLERS =====
   const enforceRoadPhysics = project.studioConfig?.enforceRoadPhysics !== false;
+  const activeSceneId = detectSceneBackdropId(project.clips[0]?.srcUrl);
 
   const handleSpawnLibraryAsset = useCallback(
     (asset: LibraryAsset) => {
@@ -436,6 +445,7 @@ export default function App() {
         undefined,
         countOfKind,
         enforceRoadPhysics,
+        activeSceneId,
       );
       commit((prev) => ({
         ...prev,
@@ -447,10 +457,12 @@ export default function App() {
       showToast(
         asset.kind === 'car'
           ? `تمت إضافة «${newActor.name}» داخل المسار — المس الشارع لتحريكها`
-          : `تمت إضافة «${newActor.name}» على الرصيف — المس المشهد لتحريكه`,
+          : asset.kind === 'prop'
+            ? `تمت إضافة «${newActor.name}» — اسحبه لوضعه في أي مكان بالمشهد`
+            : `تمت إضافة «${newActor.name}» على الرصيف — المس المشهد لتحريكه`,
       );
     },
-    [project.sceneActors, currentTime, enforceRoadPhysics, commit, showToast],
+    [project.sceneActors, currentTime, enforceRoadPhysics, activeSceneId, commit, showToast],
   );
 
   const handleCreateLibraryAsset = useCallback(
@@ -531,6 +543,7 @@ export default function App() {
         targetY,
         effectiveTotal,
         enforceRoadPhysics,
+        activeSceneId,
       );
 
       commit((prev) => {
@@ -556,19 +569,23 @@ export default function App() {
       });
 
       // Immediately play live to the tapped destination so the scene reacts in real time!
-      previewUntilRef.current = result.arrivalTime;
-      setIsPlaying(true);
+      if (targetActor.kind !== 'prop') {
+        previewUntilRef.current = result.arrivalTime;
+        setIsPlaying(true);
+      }
       if (result.clampedToRoad && targetActor.kind === 'car') {
         showToast(
           `تم تثبيت «${targetActor.name}» داخل الشارع (يمنع الصعود فوق الرصيف) → ${result.spotLabel}`,
         );
+      } else if (targetActor.kind === 'prop') {
+        showToast(`تم وضع «${targetActor.name}» في الموضع الجديد`);
       } else {
         showToast(
           `حركة طبيعية لـ «${targetActor.name}» إلى ${result.spotLabel} (${formatTimecode(currentTime)} → ${formatTimecode(result.arrivalTime)})`,
         );
       }
     },
-    [project.sceneActors, currentTime, totalDuration, enforceRoadPhysics, commit, showToast],
+    [project.sceneActors, currentTime, totalDuration, enforceRoadPhysics, activeSceneId, commit, showToast],
   );
 
   const handleMoveActorAtCurrentTime = useCallback(
@@ -580,14 +597,17 @@ export default function App() {
           ...prev,
           sceneActors: (prev.sceneActors ?? []).map((a) =>
             a.id === actorId
-              ? recordActorKeyframe(a, currentTime, x, y, { enforceRoadPhysics })
+              ? recordActorKeyframe(a, currentTime, x, y, {
+                  enforceRoadPhysics,
+                  sceneId: activeSceneId,
+                })
               : a,
           ),
         }),
         true,
       );
     },
-    [currentTime, enforceRoadPhysics, commit],
+    [currentTime, enforceRoadPhysics, activeSceneId, commit],
   );
 
   const handleLiveDragStart = useCallback(
@@ -610,6 +630,7 @@ export default function App() {
                 truncateFuture: true,
                 actionLabel: 'بدء تسجيل الحركة بالمس',
                 enforceRoadPhysics,
+                sceneId: activeSceneId,
               })
             : a,
         ),
@@ -644,7 +665,10 @@ export default function App() {
             ...prev,
             sceneActors: (prev.sceneActors ?? []).map((a) =>
               a.id === cur.actorId
-                ? recordActorKeyframe(a, sampleT, sampleX, sampleY, { enforceRoadPhysics })
+                ? recordActorKeyframe(a, sampleT, sampleX, sampleY, {
+                    enforceRoadPhysics,
+                    sceneId: activeSceneId,
+                  })
                 : a,
             ),
           }));
@@ -689,22 +713,186 @@ export default function App() {
           ? recordActorKeyframe(a, finalT, finalX, finalY, {
               actionLabel: 'مسار مسجل بالمس',
               enforceRoadPhysics,
+              sceneId: activeSceneId,
             })
           : a,
       ),
     }));
     showToast(`تم تسجيل الحركة في الوقت الفعلي حتى ${formatTimecode(finalT)}`);
-  }, [enforceRoadPhysics, showToast]);
+  }, [enforceRoadPhysics, activeSceneId, showToast]);
+
+  const handleSelectSceneBackdrop = useCallback(
+    (sceneId: SceneBackdropId) => {
+      const preset = getScenePreset(sceneId);
+      previewUntilRef.current = null;
+      setIsPlaying(false);
+      setCurrentTime(0);
+
+      const clip: VideoClip = {
+        id: `scene-${sceneId}-${Date.now()}`,
+        type: 'image',
+        name: preset.name,
+        sourceStart: 0,
+        duration: 12,
+        maxDuration: 60,
+        speed: 1,
+        volume: 0,
+        srcUrl: preset.imageUrl,
+        thumbnails: [
+          preset.imageUrl,
+          preset.imageUrl,
+          preset.imageUrl,
+          preset.imageUrl,
+          preset.imageUrl,
+        ],
+      };
+
+      // Build curated starter actors aligned strictly to THIS scene's road/lanes!
+      let nextActors: SceneActor[];
+      if (sceneId === 'desert-station') {
+        nextActors = createInitialActors();
+      } else if (sceneId === 'night-farm') {
+        const redAsset =
+          assetLibrary.vehicles.find((v) => v.id === 'builtin-car-night-red') ??
+          assetLibrary.vehicles[0];
+        let car = createActorFromLibraryAsset(
+          redAsset,
+          0,
+          { x: 14, y: Number(getNightFarmRoadCenterY(14).toFixed(2)) },
+          `nf-car-${Date.now()}`,
+          0,
+          true,
+          'night-farm',
+        );
+        car = recordActorKeyframe(car, 5.2, 41, 51.2, { actionLabel: 'الاقتراب من ممر المزرعة' });
+        car = recordActorKeyframe(car, 10.6, 86, Number(getNightFarmRoadCenterY(86).toFixed(2)), {
+          actionLabel: 'استكمال الطريق الليلي',
+        });
+        nextActors = [car];
+      } else if (sceneId === 'country-chapel') {
+        const redAsset =
+          assetLibrary.vehicles.find((v) => v.id === 'builtin-car-night-red') ??
+          assetLibrary.vehicles[0];
+        const pickupAsset =
+          assetLibrary.vehicles.find((v) => v.modelId === 'pickup') ?? assetLibrary.vehicles[0];
+        let c1 = createActorFromLibraryAsset(
+          redAsset,
+          0,
+          { x: 14, y: Number(getChapelRoadAY(14).toFixed(2)) },
+          `cc-car1-${Date.now()}`,
+          0,
+          true,
+          'country-chapel',
+        );
+        c1 = recordActorKeyframe(c1, 5.4, 55.5, 76.6, { actionLabel: 'عبور تقاطع الطرق الأربعة' });
+        c1 = recordActorKeyframe(c1, 10.4, 88, Number(getChapelRoadBY(88).toFixed(2)), {
+          actionLabel: 'الانعطاف شمالاً شرقاً',
+        });
+        let c2 = createActorFromLibraryAsset(
+          pickupAsset,
+          0.5,
+          { x: 86, y: Number(getChapelRoadAY(86).toFixed(2)) },
+          `cc-car2-${Date.now()}`,
+          1,
+          true,
+          'country-chapel',
+        );
+        c2 = recordActorKeyframe(c2, 11.0, 22, Number(getChapelRoadAY(22).toFixed(2)), {
+          actionLabel: 'مرور ريفي هادئ',
+        });
+        nextActors = [c1, c2];
+      } else if (sceneId === 'smart-campus-3d') {
+        const suvAsset =
+          assetLibrary.vehicles.find((v) => v.modelId === 'suv') ?? assetLibrary.vehicles[0];
+        let patrol = createActorFromLibraryAsset(
+          suvAsset,
+          0,
+          { x: 20, y: 81.4 },
+          `sc-car-${Date.now()}`,
+          0,
+          true,
+          'smart-campus-3d',
+        );
+        patrol = recordActorKeyframe(patrol, 10.5, 84, 69.2, {
+          actionLabel: 'دورية على جادة المجمّع الذكي',
+        });
+        nextActors = [patrol];
+      } else {
+        // highway-convoy
+        const tacSuv =
+          assetLibrary.vehicles.find((v) => v.id === 'builtin-car-tactical-suv') ??
+          assetLibrary.vehicles[0];
+        const whiteCar =
+          assetLibrary.vehicles.find((v) => v.id === 'builtin-car-minimal-white') ??
+          assetLibrary.vehicles[0];
+        const agent =
+          assetLibrary.people.find((p) => p.id === 'builtin-person-tactical-agent') ??
+          assetLibrary.people[0];
+        let suv = createActorFromLibraryAsset(
+          tacSuv,
+          0,
+          { x: 24, y: Number((64 + CONVOY_ROAD_SLOPE * 24).toFixed(2)) },
+          `hc-suv-${Date.now()}`,
+          0,
+          true,
+          'highway-convoy',
+        );
+        suv = recordActorKeyframe(
+          suv,
+          9.0,
+          76,
+          Number((64 + CONVOY_ROAD_SLOPE * 76).toFixed(2)),
+          { actionLabel: 'تقدم الموكب في المسار' },
+        );
+        let sed = createActorFromLibraryAsset(
+          whiteCar,
+          0,
+          { x: 26, y: Number((82 + CONVOY_ROAD_SLOPE * 26).toFixed(2)) },
+          `hc-sed-${Date.now()}`,
+          1,
+          true,
+          'highway-convoy',
+        );
+        sed = recordActorKeyframe(
+          sed,
+          10.2,
+          78,
+          Number((82 + CONVOY_ROAD_SLOPE * 78).toFixed(2)),
+          { actionLabel: 'سير مركبة مدنية بالموازاة' },
+        );
+        const ag = createActorFromLibraryAsset(
+          agent,
+          0.4,
+          { x: 46, y: 50 },
+          `hc-ag-${Date.now()}`,
+          0,
+          false,
+          'highway-convoy',
+        );
+        nextActors = [suv, sed, ag];
+      }
+
+      commit((prev) => ({
+        ...prev,
+        aspectRatio: preset.aspectRatio,
+        clips: [clip],
+        sceneActors: nextActors,
+        studioConfig: {
+          ...(prev.studioConfig ?? DEFAULT_STUDIO_CONFIG),
+          lighting: preset.recommendedLighting,
+          filmStyle: preset.recommendedFilmStyle,
+          enforceRoadPhysics: true,
+        },
+      }));
+      setSelectedActorId(nextActors[0]?.id ?? null);
+      showToast(`تم تفعيل مشهد «${preset.name}» (${preset.aspectRatio})`);
+    },
+    [assetLibrary, commit, showToast],
+  );
 
   const handleUseDesertStationBackdrop = useCallback(() => {
-    commit((prev) => ({
-      ...prev,
-      aspectRatio: '3:4',
-      clips: [createDesertStationClip(`clip-desert-${Date.now()}`)],
-    }));
-    setCurrentTime(0);
-    showToast('تم تحميل مشهد محطة الصحراء التفاعلي');
-  }, [commit, showToast]);
+    handleSelectSceneBackdrop('desert-station');
+  }, [handleSelectSceneBackdrop]);
 
   const handleUploadSceneImage = useCallback(
     (file: File) => {
@@ -1412,6 +1600,7 @@ export default function App() {
               setIsPlaying(false);
               setCurrentTime(clamp(t, 0, totalDuration));
             }}
+            onSelectSceneBackdrop={handleSelectSceneBackdrop}
             onUseDesertStationBackdrop={handleUseDesertStationBackdrop}
             onUploadSceneImage={handleUploadSceneImage}
             onExtendDuration={handleExtendDuration}

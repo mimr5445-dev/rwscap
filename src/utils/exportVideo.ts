@@ -78,6 +78,9 @@ export async function exportProjectVideo(
       }
     }
   }
+  for (const a of state.sceneActors ?? []) {
+    if (a.spriteUrl) urlsToPreload.add(a.spriteUrl);
+  }
   await Promise.all(
     Array.from(urlsToPreload)
       .filter((url) => !mediaCache.images.has(url))

@@ -9,7 +9,9 @@ import {
   LibraryAsset,
   PersonModelId,
   ProjectState,
+  PropModelId,
   SceneActor,
+  SceneBackdropId,
   StudioConfig,
 } from '../../types/editor';
 import { getVaultActorPreviewUrl } from '../../utils/actorRenderer';
@@ -17,6 +19,7 @@ import {
   ACTOR_SOUND_PROFILES,
   AssetLibraryState,
   CreateAssetInput,
+  DEFAULT_PROPS_LIBRARY,
   DESERT_EDITORIAL_SWATCHES,
   getDefaultSoundForModel,
   getSoundProfile,
@@ -28,6 +31,7 @@ import {
   runVideoDirectorAudit,
 } from '../../utils/productionManifest';
 import { buildActionTimelineLog } from '../../utils/sceneActors';
+import { detectSceneBackdropId, SCENE_CATALOG } from '../../utils/sceneCatalog';
 import {
   AUTO_DIRECTOR_SCENARIOS,
   AutoDirectorScenarioId,
@@ -64,13 +68,24 @@ interface StudioPanelProps {
   onDeleteActor: (id: string) => void;
   onToggleRecordMotion: () => void;
   onJumpToTime: (time: number) => void;
+  onSelectSceneBackdrop: (sceneId: SceneBackdropId) => void;
   onUseDesertStationBackdrop: () => void;
   onUploadSceneImage: (file: File) => void;
   onExtendDuration: (extraSec: number) => void;
   onClose: () => void;
 }
 
-type StudioTab = 'director' | 'cars' | 'people' | 'production' | 'scene';
+type StudioTab = 'director' | 'cars' | 'people' | 'props' | 'production' | 'scene';
+
+const PROP_SHAPES: Array<{ id: PropModelId; label: string; spriteUrl: string }> = [
+  { id: 'house_dark', label: 'منزل داكن', spriteUrl: '/assets/props/house-dark.png' },
+  { id: 'townhouse_dark', label: 'عمارة 3 طوابق', spriteUrl: '/assets/props/townhouse-dark.png' },
+  { id: 'villa_dark', label: 'فيلا داكنة', spriteUrl: '/assets/props/villa-dark.png' },
+  { id: 'street_lamp', label: 'عمود إنارة', spriteUrl: '/assets/props/street-lamp.png' },
+  { id: 'iso_tree', label: 'شجرة إيزومترية', spriteUrl: '/assets/props/iso-tree.png' },
+  { id: 'park_bench', label: 'مقعد رصيف', spriteUrl: '/assets/props/park-bench.png' },
+  { id: 'trash_bin', label: 'سلة مهملات', spriteUrl: '/assets/props/trash-bin.png' },
+];
 
 const CAR_SHAPES: Array<{ id: CarModelId; label: string }> = [
   { id: 'sedan', label: 'سيدان أصلية' },
@@ -117,6 +132,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   onDeleteActor,
   onToggleRecordMotion,
   onJumpToTime,
+  onSelectSceneBackdrop,
   onUseDesertStationBackdrop,
   onUploadSceneImage,
   onExtendDuration,
@@ -132,6 +148,8 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   const [newSubtitle, setNewSubtitle] = useState('');
   const [newCarModel, setNewCarModel] = useState<CarModelId>('sedan');
   const [newPersonModel, setNewPersonModel] = useState<PersonModelId>('traveler');
+  const [newPropModel, setNewPropModel] = useState<PropModelId>('house_dark');
+  const [newPropSpriteUrl, setNewPropSpriteUrl] = useState<string>('/assets/props/house-dark.png');
   const [newPrimary, setNewPrimary] = useState('#CBBBA2');
   const [newAccent, setNewAccent] = useState('#5E564E');
   const [newSpeed, setNewSpeed] = useState<number>(8.5);
@@ -140,10 +158,12 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
 
   const backdropInputRef = useRef<HTMLInputElement>(null);
   const libraryImportRef = useRef<HTMLInputElement>(null);
+  const propUploadRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const soundTimerRef = useRef<number | null>(null);
 
   const cfg = studioConfig ?? DEFAULT_STUDIO_CONFIG;
+  const activeSceneId = detectSceneBackdropId(project.clips[0]?.srcUrl);
   const selectedActor = actors.find((a) => a.id === selectedActorId) || null;
   const actionLog = useMemo(() => buildActionTimelineLog(actors), [actors]);
   const qaReport = useMemo(
@@ -193,20 +213,33 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
       setNewSpeed(8.5);
       setNewScale(1.0);
       setNewSoundId('engine_sedan');
-    } else {
+    } else if (kind === 'person') {
       setNewPersonModel('traveler');
       setNewPrimary('#4C828C');
       setNewAccent('#D9C9AE');
       setNewSpeed(2.8);
       setNewScale(0.95);
       setNewSoundId('person_footsteps');
+    } else {
+      setNewPropModel('house_dark');
+      setNewPropSpriteUrl('/assets/props/house-dark.png');
+      setNewPrimary('#34353C');
+      setNewAccent('#F2F4F8');
+      setNewSpeed(0);
+      setNewScale(1.0);
+      setNewSoundId('silent');
     }
   };
 
   const handleSaveNewAsset = (e: React.FormEvent) => {
     e.preventDefault();
     if (!creatorOpen || !newName.trim()) return;
-    const modelId = creatorOpen === 'car' ? newCarModel : newPersonModel;
+    const modelId =
+      creatorOpen === 'car'
+        ? newCarModel
+        : creatorOpen === 'person'
+          ? newPersonModel
+          : newPropModel;
     onCreateLibraryAsset({
       kind: creatorOpen,
       name: newName.trim(),
@@ -214,9 +247,10 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
       modelId,
       primaryColor: newPrimary,
       accentColor: newAccent,
-      defaultSpeed: newSpeed,
+      defaultSpeed: creatorOpen === 'prop' ? 0 : newSpeed,
       defaultScale: newScale,
-      soundId: newSoundId,
+      soundId: creatorOpen === 'prop' ? 'silent' : newSoundId,
+      spriteUrl: creatorOpen === 'prop' ? newPropSpriteUrl : undefined,
     });
     setCreatorOpen(null);
     setNewName('');
@@ -241,18 +275,25 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   }, [tab]);
 
   const renderAssetLibraryTab = (kind: ActorKind) => {
-    const items = kind === 'car' ? assetLibrary.vehicles : assetLibrary.people;
+    const items =
+      kind === 'car'
+        ? assetLibrary.vehicles
+        : kind === 'person'
+          ? assetLibrary.people
+          : assetLibrary.props ?? DEFAULT_PROPS_LIBRARY;
     const isCreating = creatorOpen === kind;
     const relevantSounds = ACTOR_SOUND_PROFILES.filter(
       (s) => s.category === (kind === 'car' ? 'vehicle' : 'person') || s.id === 'silent',
     );
     const livePreviewThumb = isCreating
-      ? getVaultActorPreviewUrl(
-          kind,
-          kind === 'car' ? newCarModel : newPersonModel,
-          newPrimary,
-          newAccent,
-        )
+      ? kind === 'prop'
+        ? newPropSpriteUrl
+        : getVaultActorPreviewUrl(
+            kind,
+            kind === 'car' ? newCarModel : newPersonModel,
+            newPrimary,
+            newAccent,
+          )
       : '';
 
     return (
@@ -271,7 +312,13 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                 : 'bg-[#00CAE0] text-[#09181C] hover:bg-[#19D4E8]'
             }`}
           >
-            {isCreating ? '✕ إغلاق النموذج' : kind === 'car' ? '+ إنشاء آلية جديدة' : '+ إنشاء شخص جديد'}
+            {isCreating
+              ? '✕ إغلاق النموذج'
+              : kind === 'car'
+                ? '+ إنشاء آلية جديدة'
+                : kind === 'person'
+                  ? '+ إنشاء شخص جديد'
+                  : '+ إنشاء مبنى/عنصر'}
           </button>
 
           <div className="flex items-center gap-1">
@@ -346,12 +393,37 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
 
             {/* Structural Archetype Shape Selector */}
             <div className="space-y-1">
-              <div className="text-[10.5px] text-[#9EB6BC]">
-                {kind === 'car' ? 'شكل الهيكل (مطابق لمنظور الشارع):' : 'هيئة الشخصية:'}
+              <div className="flex items-center justify-between">
+                <div className="text-[10.5px] text-[#9EB6BC]">
+                  {kind === 'car'
+                    ? 'شكل الهيكل (مطابق لمنظور الشارع):'
+                    : kind === 'person'
+                      ? 'هيئة الشخصية:'
+                      : 'نموذج المبنى / العنصر الإيزومتري:'}
+                </div>
+                {kind === 'prop' && (
+                  <button
+                    type="button"
+                    onClick={() => propUploadRef.current?.click()}
+                    className="px-2 py-0.5 rounded bg-[#273840] text-[#7DF3FF] text-[10px] hover:bg-[#304752] cursor-pointer"
+                  >
+                    + رفع صورة PNG
+                  </button>
+                )}
               </div>
               <div className="grid grid-cols-4 gap-1">
-                {(kind === 'car' ? CAR_SHAPES : PERSON_SHAPES).map((sh) => {
-                  const active = (kind === 'car' ? newCarModel : newPersonModel) === sh.id;
+                {(kind === 'car'
+                  ? CAR_SHAPES
+                  : kind === 'person'
+                    ? PERSON_SHAPES
+                    : PROP_SHAPES
+                ).map((sh) => {
+                  const active =
+                    (kind === 'car'
+                      ? newCarModel
+                      : kind === 'person'
+                        ? newPersonModel
+                        : newPropModel) === sh.id;
                   return (
                     <button
                       key={sh.id}
@@ -361,10 +433,15 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                           const cid = sh.id as CarModelId;
                           setNewCarModel(cid);
                           setNewSoundId(getDefaultSoundForModel('car', cid));
-                        } else {
+                        } else if (kind === 'person') {
                           const pid = sh.id as PersonModelId;
                           setNewPersonModel(pid);
                           setNewSoundId(getDefaultSoundForModel('person', pid));
+                        } else {
+                          const prid = sh.id as PropModelId;
+                          setNewPropModel(prid);
+                          const hit = PROP_SHAPES.find((p) => p.id === prid);
+                          if (hit) setNewPropSpriteUrl(hit.spriteUrl);
                         }
                       }}
                       className={`py-1 px-1 rounded-lg text-[10px] border transition cursor-pointer truncate ${
@@ -501,12 +578,15 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
         ) : (
           <div className="space-y-1.5">
             {items.map((asset) => {
-              const thumb = getVaultActorPreviewUrl(
-                asset.kind,
-                asset.modelId,
-                asset.primaryColor,
-                asset.accentColor,
-              );
+              const thumb =
+                asset.kind === 'prop'
+                  ? asset.spriteUrl || ''
+                  : getVaultActorPreviewUrl(
+                      asset.kind,
+                      asset.modelId as CarModelId | PersonModelId,
+                      asset.primaryColor,
+                      asset.accentColor,
+                    );
               const soundProf = getSoundProfile(asset.soundId);
               const soundKey = `lib-${asset.id}`;
               const isPlayingThisSound = playingSoundKey === soundKey;
@@ -552,25 +632,33 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                       )}
                     </div>
                     <div className="text-[10px] text-[#9A9A9A] truncate">
-                      {asset.subtitle} · سرعة {asset.defaultSpeed.toFixed(1)}
+                      {asset.kind === 'prop'
+                        ? asset.subtitle
+                        : `${asset.subtitle} · سرعة ${asset.defaultSpeed.toFixed(1)}`}
                     </div>
-                    <div className="flex items-center gap-1.5 mt-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleToggleSoundPreview(soundKey, asset.soundId, asset.customSoundUrl)
-                        }
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium transition cursor-pointer ${
-                          isPlayingThisSound
-                            ? 'bg-[#00CAE0] text-[#09181C]'
-                            : 'bg-[#1A2429] text-[#8CE6F0] border border-[#00CAE0]/30 hover:bg-[#22323A]'
-                        }`}
-                        title="تشغيل صوت الآلية أو الشخص"
-                      >
-                        <span>{isPlayingThisSound ? '■ إيقاف الصوت' : '🔊'}</span>
-                        <span className="truncate max-w-[130px]">{soundProf.name}</span>
-                      </button>
-                    </div>
+                    {asset.kind !== 'prop' ? (
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleSoundPreview(soundKey, asset.soundId, asset.customSoundUrl)
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium transition cursor-pointer ${
+                            isPlayingThisSound
+                              ? 'bg-[#00CAE0] text-[#09181C]'
+                              : 'bg-[#1A2429] text-[#8CE6F0] border border-[#00CAE0]/30 hover:bg-[#22323A]'
+                          }`}
+                          title="تشغيل صوت الآلية أو الشخص"
+                        >
+                          <span>{isPlayingThisSound ? '■ إيقاف الصوت' : '🔊'}</span>
+                          <span className="truncate max-w-[130px]">{soundProf.name}</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="text-[9.5px] text-[#7FB0B8] mt-0.5">
+                        PNG شفاف · اسحب وضعه في أي مكان بالمشهد
+                      </div>
+                    )}
                   </div>
 
                   {/* Spawn & Delete Controls */}
@@ -624,16 +712,37 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
           e.target.value = '';
         }}
       />
+      <input
+        ref={propUploadRef}
+        type="file"
+        accept="image/png,image/webp,image/jpeg"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            const reader = new FileReader();
+            reader.onload = () => {
+              if (typeof reader.result === 'string') {
+                setNewPropSpriteUrl(reader.result);
+                setNewPropModel('custom_prop');
+              }
+            };
+            reader.readAsDataURL(f);
+          }
+          e.target.value = '';
+        }}
+      />
 
-      {/* 5-Tab Pro Studio Switcher */}
-      <div className="grid grid-cols-5 gap-1 mb-3 bg-[#141517] p-1 rounded-xl">
+      {/* 6-Tab Pro Studio Switcher */}
+      <div className="grid grid-cols-6 gap-1 mb-3 bg-[#141517] p-1 rounded-xl">
         {(
           [
+            ['scene', `مشاهد (${SCENE_CATALOG.length})`],
             ['cars', `آليات (${assetLibrary.vehicles.length})`],
             ['people', `أشخاص (${assetLibrary.people.length})`],
+            ['props', `مباني (${(assetLibrary.props ?? []).length})`],
             ['director', 'الإخراج'],
-            ['production', 'قوالب/QA'],
-            ['scene', `المشهد (${actors.length})`],
+            ['production', 'QA'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -677,6 +786,9 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
 
         {/* TAB 2: PEOPLE LIBRARY WITH PAIRED SOUNDS + CREATE/DELETE */}
         {tab === 'people' && renderAssetLibraryTab('person')}
+
+        {/* TAB 3: ISOMETRIC BUILDINGS & PROPS LIBRARY (PNG CUTOUTS + CREATE/DELETE) */}
+        {tab === 'props' && renderAssetLibraryTab('prop')}
 
         {/* TAB 3: 3D DIRECTOR, ROAD PHYSICS & LIGHTING */}
         {tab === 'director' && (
@@ -1087,30 +1199,83 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
           </div>
         )}
 
-        {/* TAB 5: ACTIVE SCENE ACTORS, SOUND LINKING & RECORDED ACTION LOG */}
+        {/* TAB 5: SCENE BACKDROPS GALLERY (5 CURATED SCENES) + ACTIVE ACTORS & ACTION LOG */}
         {tab === 'scene' && (
           <div className="space-y-3">
-            <div data-gsap-card className="grid grid-cols-3 gap-1.5">
+            {/* 5 Curated Studio Scene Backdrops Gallery */}
+            <div data-gsap-card className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[#D6EAEE]">
+                  مكتبة مشاهد الاستوديو ({SCENE_CATALOG.length} خلفيات بمعايرة مسارات)
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => backdropInputRef.current?.click()}
+                    className="px-2 py-0.5 rounded-md bg-[#26292E] hover:bg-[#31353B] text-[10px] text-[#EAEAEA] cursor-pointer"
+                  >
+                    + صورة أخرى
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onExtendDuration(5)}
+                    className="px-2 py-0.5 rounded-md bg-[#26292E] hover:bg-[#31353B] text-[10px] text-[#00CAE0] tabular-nums cursor-pointer"
+                  >
+                    +5ث ({Math.round(totalDuration)}s)
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {SCENE_CATALOG.map((scene) => {
+                  const isActive = activeSceneId === scene.id;
+                  return (
+                    <button
+                      key={scene.id}
+                      type="button"
+                      onClick={() => onSelectSceneBackdrop(scene.id)}
+                      className={`group flex flex-col overflow-hidden rounded-xl border text-right transition cursor-pointer ${
+                        isActive
+                          ? 'bg-[#17363D]/85 border-[#00CAE0] ring-1 ring-[#00CAE0]/50'
+                          : 'bg-[#23262B] border-white/10 hover:border-[#00CAE0]/50'
+                      }`}
+                    >
+                      <div className="relative h-[78px] w-full overflow-hidden bg-[#141517]">
+                        <img
+                          src={scene.imageUrl}
+                          alt={scene.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          loading="lazy"
+                        />
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[9px] text-white tabular-nums">
+                          {scene.aspectRatio}
+                        </span>
+                        {isActive && (
+                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#00CAE0] text-[#09181C] text-[9px] font-bold">
+                            نشط ✓
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-2 space-y-0.5">
+                        <div className="text-[11px] font-semibold text-white truncate">
+                          {scene.name}
+                        </div>
+                        <div className="text-[9.5px] text-[#A2B6BC] line-clamp-1">
+                          {scene.subtitle}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              {/* Keep quick desert station reset button accessible */}
               <button
                 type="button"
                 onClick={onUseDesertStationBackdrop}
-                className="py-2 px-2 rounded-xl bg-[#26292E] hover:bg-[#31353B] text-[11px] text-[#00CAE0] font-medium cursor-pointer"
+                className="hidden"
+                aria-hidden="true"
               >
                 محطة الصحراء
-              </button>
-              <button
-                type="button"
-                onClick={() => backdropInputRef.current?.click()}
-                className="py-2 px-2 rounded-xl bg-[#26292E] hover:bg-[#31353B] text-[11px] text-[#EAEAEA] font-medium cursor-pointer"
-              >
-                تغيير الصورة
-              </button>
-              <button
-                type="button"
-                onClick={() => onExtendDuration(5)}
-                className="py-2 px-2 rounded-xl bg-[#26292E] hover:bg-[#31353B] text-[11px] text-[#EAEAEA] font-medium tabular-nums cursor-pointer"
-              >
-                +5ث ({Math.round(totalDuration)}s)
               </button>
             </div>
 

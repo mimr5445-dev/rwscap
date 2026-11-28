@@ -9,6 +9,7 @@ import {
   importAssetLibraryJson,
 } from '../assetLibrary';
 import { instantiateProductionTemplate } from '../productionManifest';
+import { detectSceneBackdropId, SCENE_CATALOG } from '../sceneCatalog';
 import {
   buildNaturalRoadRoute,
   computeScreenHeadingDeg,
@@ -183,5 +184,71 @@ describe('Desert Station Road, Lane, Curb & Natural Motion Physics', () => {
         expect(isPointOnDrivableRoad(kf.x, kf.y)).toBe(true);
       }
     }
+  });
+
+  it('registers all 5 curated scenes and enforces per-scene road containment across night-farm, chapel, campus & convoy', () => {
+    expect(SCENE_CATALOG).toHaveLength(5);
+    expect(detectSceneBackdropId('/scenes/night-farm.jpg')).toBe('night-farm');
+    expect(detectSceneBackdropId('/scenes/country-chapel.jpg')).toBe('country-chapel');
+    expect(detectSceneBackdropId('/scenes/smart-campus-3d.jpg')).toBe('smart-campus-3d');
+    expect(detectSceneBackdropId('/scenes/highway-convoy.jpg')).toBe('highway-convoy');
+
+    // Night farm: tapping deep inside dark field clamps strictly onto night farm road/driveway
+    const nfSafe = constrainVehicleToRoad(20, 75, 'se', 'night-farm');
+    expect(nfSafe.clamped).toBe(true);
+    expect(isPointOnDrivableRoad(nfSafe.x, nfSafe.y, 'night-farm')).toBe(true);
+
+    // Country chapel: tapping inside wheat field clamps strictly onto crossroads or chapel parking
+    const ccSafe = constrainVehicleToRoad(20, 40, 'se', 'country-chapel');
+    expect(ccSafe.clamped).toBe(true);
+    expect(isPointOnDrivableRoad(ccSafe.x, ccSafe.y, 'country-chapel')).toBe(true);
+
+    // Smart campus 3D & highway convoy road clamping
+    const scSafe = constrainVehicleToRoad(50, 20, 'se', 'smart-campus-3d');
+    expect(isPointOnDrivableRoad(scSafe.x, scSafe.y, 'smart-campus-3d')).toBe(true);
+    const hcSafe = constrainVehicleToRoad(50, 50, 'se', 'highway-convoy');
+    expect(isPointOnDrivableRoad(hcSafe.x, hcSafe.y, 'highway-convoy')).toBe(true);
+  });
+
+  it('includes all 7 extracted isometric PNG building/prop assets with full CRUD & free scene placement', () => {
+    const base = getDefaultAssetLibrary();
+    expect(base.vehicles.length).toBeGreaterThanOrEqual(11);
+    expect(base.people.length).toBeGreaterThanOrEqual(7);
+    expect(base.props).toHaveLength(7);
+    for (const pr of base.props) {
+      expect(pr.kind).toBe('prop');
+      expect(pr.spriteUrl?.startsWith('/assets/props/')).toBe(true);
+    }
+
+    // Create & spawn custom building prop freely anywhere (not clamped onto road)
+    const created = createLibraryAsset(base, {
+      kind: 'prop',
+      name: 'برج مراقبة إيزومتري',
+      modelId: 'townhouse_dark',
+      primaryColor: '#2F3038',
+      accentColor: '#FFFFFF',
+      spriteUrl: '/assets/props/townhouse-dark.png',
+    });
+    expect(created.error).toBeNull();
+    expect(created.library.props).toHaveLength(8);
+
+    const spawned = createActorFromLibraryAsset(
+      created.asset!,
+      0,
+      { x: 22, y: 30 },
+      undefined,
+      0,
+      true,
+      'night-farm',
+    );
+    expect(spawned.kind).toBe('prop');
+    expect(spawned.spriteUrl).toBe('/assets/props/townhouse-dark.png');
+    expect(spawned.keyframes[0].x).toBe(22);
+    expect(spawned.keyframes[0].y).toBe(30);
+
+    // Delete cleanly
+    const deleted = deleteLibraryAsset(created.library, created.asset!.id);
+    expect(deleted.removed?.id).toBe(created.asset!.id);
+    expect(deleted.library.props).toHaveLength(7);
   });
 });

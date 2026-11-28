@@ -50,7 +50,14 @@ export type ActiveTool =
   | 'animation'
   | 'transition';
 
-export type ActorKind = 'car' | 'person';
+export type SceneBackdropId =
+  | 'desert-station'
+  | 'night-farm'
+  | 'country-chapel'
+  | 'smart-campus-3d'
+  | 'highway-convoy';
+
+export type ActorKind = 'car' | 'person' | 'prop';
 
 export type CarModelId =
   | 'sedan'
@@ -70,6 +77,16 @@ export type PersonModelId =
   | 'photographer'
   | 'biker';
 
+export type PropModelId =
+  | 'house_dark'
+  | 'townhouse_dark'
+  | 'villa_dark'
+  | 'street_lamp'
+  | 'iso_tree'
+  | 'park_bench'
+  | 'trash_bin'
+  | 'custom_prop';
+
 export type ActorSoundId =
   | 'engine_sedan'
   | 'engine_pickup'
@@ -87,7 +104,7 @@ export type ActorSoundId =
 export interface LibraryAsset {
   id: string;
   kind: ActorKind;
-  modelId: CarModelId | PersonModelId;
+  modelId: CarModelId | PersonModelId | PropModelId;
   name: string;
   subtitle: string;
   primaryColor: string;
@@ -98,6 +115,8 @@ export interface LibraryAsset {
   soundId: ActorSoundId;
   /** Optional custom uploaded audio URL or data URI */
   customSoundUrl?: string;
+  /** Optional transparent PNG sprite URL (for placed isometric buildings & street props) */
+  spriteUrl?: string;
   builtIn?: boolean;
 }
 
@@ -178,7 +197,7 @@ export interface SceneActor {
   /** Optional link to the asset catalog item (supports custom created assets) */
   assetId?: string;
   kind: ActorKind;
-  modelId: CarModelId | PersonModelId;
+  modelId: CarModelId | PersonModelId | PropModelId;
   name: string;
   primaryColor: string;
   accentColor: string;
@@ -186,7 +205,9 @@ export interface SceneActor {
   soundId?: ActorSoundId;
   /** Optional custom uploaded audio URL */
   customSoundUrl?: string;
-  /** Visual scale multiplier (0.6..1.8) */
+  /** Optional transparent PNG sprite URL (for placed isometric buildings & street props) */
+  spriteUrl?: string;
+  /** Visual scale multiplier (0.5..2.0) */
   scale: number;
   /** Natural auto-travel speed in canvas-% per second when using tap-to-move */
   speed: number;

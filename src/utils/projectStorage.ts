@@ -162,13 +162,13 @@ export function deserializeProjectJson(raw: string): {
 
   const validActors: SceneActor[] = Array.isArray(proj.sceneActors)
     ? proj.sceneActors
-        .slice(0, 30)
+        .slice(0, 40)
         .filter(
           (a): a is SceneActor =>
             Boolean(
               a &&
                 typeof a.id === 'string' &&
-                (a.kind === 'car' || a.kind === 'person') &&
+                (a.kind === 'car' || a.kind === 'person' || a.kind === 'prop') &&
                 Array.isArray(a.keyframes) &&
                 a.keyframes.length > 0,
             ),
@@ -176,8 +176,13 @@ export function deserializeProjectJson(raw: string): {
         .map((a) => ({
           ...a,
           customSoundUrl: stripTransientBlobUrl(a.customSoundUrl),
+          spriteUrl: stripTransientBlobUrl(a.spriteUrl),
           scale: Number.isFinite(a.scale) ? Math.min(1.8, Math.max(0.5, a.scale)) : 1,
-          speed: Number.isFinite(a.speed) ? Math.min(25, Math.max(1.5, a.speed)) : 8.5,
+          speed: Number.isFinite(a.speed)
+            ? Math.min(25, Math.max(a.kind === 'prop' ? 0 : 1.5, a.speed))
+            : a.kind === 'prop'
+              ? 0
+              : 8.5,
           appearTime: Number.isFinite(a.appearTime) ? Math.max(0, a.appearTime) : 0,
           keyframes: a.keyframes
             .slice(0, 400)

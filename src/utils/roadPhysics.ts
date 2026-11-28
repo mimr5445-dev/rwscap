@@ -1,4 +1,4 @@
-import { ActorKind, AspectRatioId, SceneActor } from '../types/editor';
+import { ActorKind, AspectRatioId, SceneActor, SceneBackdropId } from '../types/editor';
 import { clamp } from './time';
 
 /**
@@ -145,8 +145,103 @@ function pushOutOfFuelIslands(x: number, y: number): Point2D {
   return { x: cx, y: cy };
 }
 
-/** Returns true iff `(x, y)` is strictly on drivable asphalt (highway lane OR gas station apron) and NOT on sidewalks/curbs/islands */
-export function isPointOnDrivableRoad(x: number, y: number): boolean {
+// =========================================================================
+// MULTI-SCENE PIXEL-CALIBRATED ROAD PROFILES (Night Farm, Country Chapel,
+// Smart Campus 3D, Highway Convoy)
+// =========================================================================
+
+/** Night Farm (`night-farm.jpg`, 736x981): diagonal road + farm driveway */
+export function getNightFarmRoadCenterY(x: number): number {
+  return 32.02 + 0.4681 * x;
+}
+const NIGHT_FARM_DRIVEWAY: Point2D[] = [
+  { x: 40, y: 50.8 },
+  { x: 48, y: 47.6 },
+  { x: 56, y: 44.0 },
+];
+
+/** Country Chapel (`country-chapel.jpg`, 736x981): 4-way crossroads + chapel parking */
+export function getChapelRoadAY(x: number): number {
+  return 56.62 + 0.3602 * x; // NW <-> SE main road
+}
+export function getChapelRoadBY(x: number): number {
+  return 100.75 - 0.4352 * x; // SW <-> NE crossroad intersecting Road A at (55.5, 76.6)
+}
+const CHAPEL_PARKING_POLYGON: Point2D[] = [
+  { x: 33, y: 61.8 },
+  { x: 45, y: 60.2 },
+  { x: 54, y: 64.0 },
+  { x: 50, y: 67.5 },
+  { x: 35, y: 65.5 },
+];
+
+/** Smart Campus 3D (`smart-campus-3d.jpg`, 736x552): lower campus boulevard + right perimeter avenue */
+function getSmartCampusRoadAY(x: number): number {
+  return 85.2 - 0.19 * x; // foreground avenue SW -> E
+}
+function getSmartCampusRoadBY(x: number): number {
+  return 36.5 + 0.48 * x; // right perimeter avenue
+}
+
+/** Highway Convoy (`highway-convoy.jpg`, 736x521): 5 parallel isometric highway lanes at slope -0.46 */
+export const CONVOY_LANE_INTERCEPTS = [28, 46, 64, 82, 100];
+export const CONVOY_ROAD_SLOPE = -0.46;
+
+function projectToLineSegmentX(
+  x: number,
+  y: number,
+  slope: number,
+  intercept: number,
+  minX: number,
+  maxX: number,
+): Point2D {
+  const denom = 1 + slope * slope;
+  const px = clamp((x + slope * (y - intercept)) / denom, minX, maxX);
+  const py = clamp(slope * px + intercept, 6, 94);
+  return { x: Number(px.toFixed(2)), y: Number(py.toFixed(2)) };
+}
+
+/** Returns true iff `(x, y)` is strictly on drivable asphalt for the active scene and NOT on sidewalks/fields/buildings */
+export function isPointOnDrivableRoad(
+  x: number,
+  y: number,
+  sceneId: SceneBackdropId = 'desert-station',
+): boolean {
+  if (sceneId === 'night-farm') {
+    if (x < 4 || x > 96 || y < 28 || y > 86) return false;
+    const roadY = getNightFarmRoadCenterY(x);
+    if (Math.abs(y - roadY) <= 1.65) return true;
+    // Farm driveway segments
+    for (let i = 0; i < NIGHT_FARM_DRIVEWAY.length - 1; i++) {
+      const proj = closestPointOnSegment({ x, y }, NIGHT_FARM_DRIVEWAY[i], NIGHT_FARM_DRIVEWAY[i + 1]);
+      if (Math.hypot(x - proj.x, y - proj.y) <= 1.8) return true;
+    }
+    return false;
+  }
+
+  if (sceneId === 'country-chapel') {
+    if (x < 4 || x > 96 || y < 52 || y > 96) return false;
+    if (Math.abs(y - getChapelRoadAY(x)) <= 1.75) return true;
+    if (x >= 16 && x <= 96 && Math.abs(y - getChapelRoadBY(x)) <= 1.85) return true;
+    if (isPointInPolygon(x, y, CHAPEL_PARKING_POLYGON)) return true;
+    return false;
+  }
+
+  if (sceneId === 'smart-campus-3d') {
+    if (x < 12 || x > 92 || y < 50 || y > 88) return false;
+    if (x >= 16 && x <= 90 && Math.abs(y - getSmartCampusRoadAY(x)) <= 2.8) return true;
+    if (x >= 56 && x <= 90 && Math.abs(y - getSmartCampusRoadBY(x)) <= 2.8) return true;
+    return false;
+  }
+
+  if (sceneId === 'highway-convoy') {
+    if (x < 4 || x > 96 || y < 6 || y > 94) return false;
+    return CONVOY_LANE_INTERCEPTS.some(
+      (b) => Math.abs(y - (b + CONVOY_ROAD_SLOPE * x)) <= 3.6,
+    );
+  }
+
+  // Default: Desert Station (`desert-station.jpg`)
   if (x < 3 || x > 97 || y < 35 || y > 96) return false;
   if (isInsideFuelIsland(x, y)) return false;
 
@@ -174,14 +269,110 @@ export interface ConstrainedRoadResult {
 
 /**
  * Projects any tap/drag target for a vehicle strictly inside the legal asphalt road or
- * curved gas-station apron — GUARANTEEING vehicles NEVER climb onto sidewalks (`الرصيف`),
- * desert sand, fuel pump pillars, or buildings!
+ * driveway for the active scene — GUARANTEEING vehicles NEVER climb onto sidewalks (`الرصيف`),
+ * desert sand, farm fields, fuel pump pillars, or buildings!
  */
 export function constrainVehicleToRoad(
   rawX: number,
   rawY: number,
   preferredDirection?: 'se' | 'nw',
+  sceneId: SceneBackdropId = 'desert-station',
 ): ConstrainedRoadResult {
+  if (sceneId === 'night-farm') {
+    const x = clamp(rawX, 5, 95);
+    const y = clamp(rawY, 30, 84);
+    if (isPointOnDrivableRoad(x, y, 'night-farm')) {
+      const onDriveway = Math.abs(y - getNightFarmRoadCenterY(x)) > 1.65;
+      return {
+        x: Number(x.toFixed(2)),
+        y: Number(y.toFixed(2)),
+        clamped: false,
+        zone: onDriveway ? 'station-apron' : preferredDirection === 'nw' ? 'highway-nw' : 'highway-se',
+      };
+    }
+    const roadProj = projectToLineSegmentX(x, y, 0.4681, 32.02, 6, 94);
+    const laneOffset = preferredDirection === 'nw' ? -0.45 : 0.45;
+    const roadPt = { x: roadProj.x, y: Number((roadProj.y + laneOffset).toFixed(2)) };
+    let bestPt = roadPt;
+    let bestDist = Math.hypot(x - roadPt.x, y - roadPt.y);
+    let zone: RoadZoneId = preferredDirection === 'nw' ? 'highway-nw' : 'highway-se';
+
+    for (let i = 0; i < NIGHT_FARM_DRIVEWAY.length - 1; i++) {
+      const cand = closestPointOnSegment({ x, y }, NIGHT_FARM_DRIVEWAY[i], NIGHT_FARM_DRIVEWAY[i + 1]);
+      const d = Math.hypot(x - cand.x, y - cand.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPt = { x: Number(cand.x.toFixed(2)), y: Number(cand.y.toFixed(2)) };
+        zone = 'station-apron';
+      }
+    }
+    return { x: bestPt.x, y: bestPt.y, clamped: true, zone };
+  }
+
+  if (sceneId === 'country-chapel') {
+    const x = clamp(rawX, 5, 95);
+    const y = clamp(rawY, 54, 95);
+    if (isPointOnDrivableRoad(x, y, 'country-chapel')) {
+      const inPark = isPointInPolygon(x, y, CHAPEL_PARKING_POLYGON);
+      return {
+        x: Number(x.toFixed(2)),
+        y: Number(y.toFixed(2)),
+        clamped: false,
+        zone: inPark ? 'station-apron' : preferredDirection === 'nw' ? 'highway-nw' : 'highway-se',
+      };
+    }
+    const pA = projectToLineSegmentX(x, y, 0.3602, 56.62, 6, 94);
+    const pB = projectToLineSegmentX(x, y, -0.4352, 100.75, 18, 94);
+    const dA = Math.hypot(x - pA.x, y - pA.y);
+    const dB = Math.hypot(x - pB.x, y - pB.y);
+    let best = dA <= dB ? pA : pB;
+    let bestD = Math.min(dA, dB);
+    let zone: RoadZoneId = dA <= dB ? 'highway-se' : 'highway-nw';
+
+    // Also allow chapel parking bay if user tapped right inside the church yard
+    const parkPt = { x: 43, y: 63.6 };
+    const dPark = Math.hypot(x - parkPt.x, y - parkPt.y);
+    if (dPark < bestD && y < getChapelRoadAY(x) - 3) {
+      best = parkPt;
+      zone = 'station-apron';
+    }
+    return { x: best.x, y: best.y, clamped: true, zone };
+  }
+
+  if (sceneId === 'smart-campus-3d') {
+    const x = clamp(rawX, 14, 90);
+    const y = clamp(rawY, 52, 86);
+    if (isPointOnDrivableRoad(x, y, 'smart-campus-3d')) {
+      return { x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), clamped: false, zone: 'highway-se' };
+    }
+    const pA = projectToLineSegmentX(x, y, -0.19, 85.2, 18, 88);
+    const pB = projectToLineSegmentX(x, y, 0.48, 36.5, 58, 88);
+    const best = Math.hypot(x - pA.x, y - pA.y) <= Math.hypot(x - pB.x, y - pB.y) ? pA : pB;
+    return { x: best.x, y: best.y, clamped: true, zone: 'highway-se' };
+  }
+
+  if (sceneId === 'highway-convoy') {
+    const x = clamp(rawX, 6, 94);
+    const y = clamp(rawY, 8, 92);
+    let bestPt: Point2D = { x, y };
+    let bestDist = Infinity;
+    for (const b of CONVOY_LANE_INTERCEPTS) {
+      const cand = projectToLineSegmentX(x, y, CONVOY_ROAD_SLOPE, b, 6, 94);
+      const d = Math.hypot(x - cand.x, y - cand.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPt = cand;
+      }
+    }
+    return {
+      x: bestPt.x,
+      y: bestPt.y,
+      clamped: bestDist > 3.6,
+      zone: 'highway-se',
+    };
+  }
+
+  // Default: Desert Station (`desert-station.jpg`)
   const x = clamp(rawX, 5, 95);
   const y = clamp(rawY, 36, 95);
 
@@ -281,11 +472,21 @@ export function constrainVehicleToRoad(
  * Constrains a person so they walk naturally on sidewalks, station plaza, or safe station apron
  * while NEVER passing through solid store building walls or standing in active fast lanes outside the station.
  */
-export function constrainPersonToWalkway(rawX: number, rawY: number): {
+export function constrainPersonToWalkway(
+  rawX: number,
+  rawY: number,
+  sceneId: SceneBackdropId = 'desert-station',
+): {
   x: number;
   y: number;
   clamped: boolean;
 } {
+  if (sceneId !== 'desert-station') {
+    const x = clamp(rawX, 6, 94);
+    const y = clamp(rawY, 10, 94);
+    return { x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), clamped: false };
+  }
+
   let x = clamp(rawX, 6, 94);
   let y = clamp(rawY, 34, 94);
   let clamped = false;
@@ -380,23 +581,60 @@ export function buildNaturalRoadRoute(
   start: Point2D,
   rawTarget: Point2D,
   kind: ActorKind,
+  sceneId: SceneBackdropId = 'desert-station',
 ): { points: Point2D[]; clamped: boolean; zoneLabel: string } {
+  if (kind === 'prop') {
+    const px = Number(clamp(rawTarget.x, 5, 95).toFixed(2));
+    const py = Number(clamp(rawTarget.y, 8, 94).toFixed(2));
+    return {
+      points: [{ x: px, y: py }],
+      clamped: false,
+      zoneLabel: 'موضع العنصر في المشهد',
+    };
+  }
+
   if (kind === 'person') {
-    const safeTarget = constrainPersonToWalkway(rawTarget.x, rawTarget.y);
+    const safeTarget = constrainPersonToWalkway(rawTarget.x, rawTarget.y, sceneId);
     return {
       points: [{ x: safeTarget.x, y: safeTarget.y }],
       clamped: safeTarget.clamped,
-      zoneLabel: describeRoadZone(safeTarget.x, safeTarget.y, 'person'),
+      zoneLabel: describeRoadZone(safeTarget.x, safeTarget.y, 'person', sceneId),
     };
   }
 
   const movingRight = rawTarget.x >= start.x;
-  const startInfo = constrainVehicleToRoad(start.x, start.y);
+  const startInfo = constrainVehicleToRoad(start.x, start.y, undefined, sceneId);
   const targetInfo = constrainVehicleToRoad(
     rawTarget.x,
     rawTarget.y,
     movingRight ? 'se' : 'nw',
+    sceneId,
   );
+
+  // Non-desert scenes use their own calibrated road/crossroads geometry
+  if (sceneId !== 'desert-station') {
+    const pts: Point2D[] = [];
+    // Country chapel 4-way crossroads: if switching between Road A and Crossroad B, route smoothly through intersection (55.5, 76.6)!
+    if (sceneId === 'country-chapel' && startInfo.zone !== targetInfo.zone && startInfo.zone !== 'station-apron' && targetInfo.zone !== 'station-apron') {
+      const ix = { x: 55.5, y: 76.6 };
+      if (Math.hypot(ix.x - start.x, ix.y - start.y) > 4 && Math.hypot(ix.x - targetInfo.x, ix.y - targetInfo.y) > 4) {
+        pts.push(ix);
+      }
+    }
+    // Night farm driveway turn-in at (41, 51.2)
+    if (sceneId === 'night-farm' && startInfo.zone !== targetInfo.zone) {
+      const entry = { x: 41, y: 51.2 };
+      if (Math.hypot(entry.x - start.x, entry.y - start.y) > 4) {
+        pts.push(entry);
+      }
+    }
+    pts.push({ x: targetInfo.x, y: targetInfo.y });
+    return {
+      points: pts,
+      clamped: targetInfo.clamped,
+      zoneLabel: describeRoadZone(targetInfo.x, targetInfo.y, 'car', sceneId),
+    };
+  }
 
   const waypoints: Point2D[] = [];
 
@@ -440,11 +678,28 @@ export function buildNaturalRoadRoute(
   return {
     points: waypoints,
     clamped: targetInfo.clamped,
-    zoneLabel: describeRoadZone(targetInfo.x, targetInfo.y, 'car'),
+    zoneLabel: describeRoadZone(targetInfo.x, targetInfo.y, 'car', sceneId),
   };
 }
 
-export function describeRoadZone(x: number, y: number, kind: ActorKind): string {
+export function describeRoadZone(
+  x: number,
+  y: number,
+  kind: ActorKind,
+  sceneId: SceneBackdropId = 'desert-station',
+): string {
+  if (kind === 'prop') return 'موقع مبنى/عنصر في المشهد';
+  if (sceneId === 'night-farm') {
+    return y < getNightFarmRoadCenterY(x) - 2 ? 'ممر المزرعة الليلية' : 'طريق المزرعة الريفي';
+  }
+  if (sceneId === 'country-chapel') {
+    if (isPointInPolygon(x, y, CHAPEL_PARKING_POLYGON)) return 'ساحة وقوف الكنيسة';
+    if (Math.abs(x - 55.5) < 6 && Math.abs(y - 76.6) < 6) return 'تقاطع الطرق الأربعة';
+    return 'الطريق الريفي';
+  }
+  if (sceneId === 'smart-campus-3d') return 'جادة المجمّع الذكي 3D';
+  if (sceneId === 'highway-convoy') return 'مسار موكب الطريق السريع';
+
   if (x >= 31 && x <= 53 && y >= 49 && y <= 59) return 'ساحة مضخات الوقود';
   if (x >= 46 && x <= 68 && y >= 39 && y <= 53) return 'رصيف متجر المحطة';
   if (x >= 16 && x <= 30 && y >= 36 && y <= 52) return 'مدخل لوحة المحطة';
@@ -454,6 +709,129 @@ export function describeRoadZone(x: number, y: number, kind: ActorKind): string 
     return y >= getHighwayCenterY(x) ? 'المسار السفلي (الطريق السريع)' : 'المسار العلوي (الطريق السريع)';
   }
   return kind === 'person' ? 'رصيف المحطة' : 'الطريق السريع';
+}
+
+/** Curated default spawn coordinates calibrated for every scene & asset kind */
+export function getDefaultSpawnForScene(
+  kind: ActorKind,
+  index: number,
+  sceneId: SceneBackdropId = 'desert-station',
+): Point2D {
+  if (kind === 'prop') {
+    const propSpots: Record<SceneBackdropId, Point2D[]> = {
+      'desert-station': [
+        { x: 22, y: 34 },
+        { x: 74, y: 48 },
+        { x: 18, y: 72 },
+        { x: 64, y: 66 },
+      ],
+      'night-farm': [
+        { x: 70, y: 52 },
+        { x: 26, y: 56 },
+        { x: 32, y: 38 },
+        { x: 76, y: 74 },
+      ],
+      'country-chapel': [
+        { x: 26, y: 48 },
+        { x: 74, y: 50 },
+        { x: 30, y: 80 },
+        { x: 72, y: 76 },
+      ],
+      'smart-campus-3d': [
+        { x: 26, y: 64 },
+        { x: 74, y: 64 },
+        { x: 48, y: 74 },
+        { x: 60, y: 48 },
+      ],
+      'highway-convoy': [
+        { x: 18, y: 24 },
+        { x: 80, y: 74 },
+        { x: 24, y: 76 },
+        { x: 78, y: 24 },
+      ],
+    };
+    const arr = propSpots[sceneId];
+    return arr[index % arr.length];
+  }
+
+  if (sceneId === 'night-farm') {
+    if (kind === 'car') {
+      const xs = [18, 74, 48, 30];
+      const sx = xs[index % xs.length];
+      return { x: sx, y: Number(getNightFarmRoadCenterY(sx).toFixed(2)) };
+    }
+    const p = [
+      { x: 52, y: 44 },
+      { x: 45, y: 46 },
+      { x: 58, y: 46 },
+    ];
+    return p[index % p.length];
+  }
+
+  if (sceneId === 'country-chapel') {
+    if (kind === 'car') {
+      const spots: Point2D[] = [
+        { x: 18, y: Number(getChapelRoadAY(18).toFixed(2)) },
+        { x: 80, y: Number(getChapelRoadBY(80).toFixed(2)) },
+        { x: 43, y: 63.6 },
+        { x: 78, y: Number(getChapelRoadAY(78).toFixed(2)) },
+      ];
+      return spots[index % spots.length];
+    }
+    const p = [
+      { x: 55, y: 62 },
+      { x: 48, y: 60 },
+      { x: 62, y: 65 },
+    ];
+    return p[index % p.length];
+  }
+
+  if (sceneId === 'smart-campus-3d') {
+    if (kind === 'car') {
+      const xs = [26, 68, 46, 80];
+      const sx = xs[index % xs.length];
+      return { x: sx, y: Number(getSmartCampusRoadAY(sx).toFixed(2)) };
+    }
+    return { x: 44 + (index % 3) * 8, y: 66 };
+  }
+
+  if (sceneId === 'highway-convoy') {
+    if (kind === 'car') {
+      const spots: Point2D[] = [
+        { x: 28, y: Number((64 + CONVOY_ROAD_SLOPE * 28).toFixed(2)) },
+        { x: 54, y: Number((64 + CONVOY_ROAD_SLOPE * 54).toFixed(2)) },
+        { x: 34, y: Number((82 + CONVOY_ROAD_SLOPE * 34).toFixed(2)) },
+        { x: 62, y: Number((46 + CONVOY_ROAD_SLOPE * 62).toFixed(2)) },
+      ];
+      return spots[index % spots.length];
+    }
+    const p = [
+      { x: 42, y: 54 },
+      { x: 58, y: 42 },
+      { x: 26, y: 66 },
+    ];
+    return p[index % p.length];
+  }
+
+  // Default: Desert Station
+  if (kind === 'car') {
+    const se = (x: number) => Number(getHighwayCurbs(x).laneSeY.toFixed(2));
+    const nw = (x: number) => Number(getHighwayCurbs(x).laneNwY.toFixed(2));
+    const spots: Point2D[] = [
+      { x: 14, y: se(14) },
+      { x: 82, y: nw(82) },
+      { x: 40, y: 56.2 },
+      { x: 24, y: se(24) },
+    ];
+    return spots[index % spots.length];
+  }
+  const spots: Point2D[] = [
+    { x: 56, y: 50.8 },
+    { x: 47, y: 53.6 },
+    { x: 60, y: 52.6 },
+    { x: 30, y: 46.5 },
+  ];
+  return spots[index % spots.length];
 }
 
 /**
