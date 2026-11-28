@@ -1,0 +1,145 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-11-27",
+  "notes": "All asset properties below are extracted directly from verified workspace files (Section 6.2 — no fabricated metadata).",
+  "visualAssets": [
+    {
+      "assetId": "backdrop_desert_station_01",
+      "type": "scene_backdrop_image",
+      "name": "محطة وقود الصحراء الإيزومترية",
+      "path": "/scenes/desert-station.jpg",
+      "format": "JPEG",
+      "dimensions": { "width": 736, "height": 981, "aspectRatio": "3:4" },
+      "fileSizeBytes": 47227,
+      "suitableFor": "مشاهد السفر، القصص التفاعلية للسيارات والأشخاص، والعروض الإيزومترية 3D",
+      "notSuitableFor": "المشاهد البحرية أو المدن الليلية الكثيفة دون تغيير الإضاءة",
+      "license": "User-supplied workspace asset"
+    },
+    {
+      "assetId": "demo_worldmap_telemetry",
+      "type": "procedural_canvas_clip",
+      "name": "خريطة العالم التفاعلية (Telemetry World Map)",
+      "source": "src/utils/demoRenderer.ts (demoVariant: 'worldmap')",
+      "suitableFor": "مقدمات الأخبار، الشروحات الجغرافية، والمشاريع التقنية",
+      "notSuitableFor": "الخرائط الجغرافية الدقيقة بحدود تفصيلية (تخطيط مبسّط فقط)",
+      "license": "Project internal procedural code"
+    },
+    {
+      "assetId": "car_rig_sedan",
+      "type": "3d_and_2d_actor_rig",
+      "name": "سيدان كلاسيكية",
+      "modelId": "sedan",
+      "colors": { "primary": "#C5B49A", "accent": "#6C645A" },
+      "supportsAnatomyExplode": true,
+      "defaultSpeedPctPerSec": 18,
+      "source": "src/utils/threeStudioRenderer.ts & src/utils/actorRenderer.ts"
+    },
+    {
+      "assetId": "car_rig_sport",
+      "type": "3d_and_2d_actor_rig",
+      "name": "كوبيه رياضية",
+      "modelId": "sport",
+      "colors": { "primary": "#E16D65", "accent": "#3A3A40" },
+      "supportsAnatomyExplode": true,
+      "defaultSpeedPctPerSec": 24,
+      "source": "src/utils/threeStudioRenderer.ts & src/utils/actorRenderer.ts"
+    },
+    {
+      "assetId": "car_rig_pickup",
+      "type": "3d_and_2d_actor_rig",
+      "name": "شاحنة بيك-أب",
+      "modelId": "pickup",
+      "colors": { "primary": "#7D958B", "accent": "#3F4C47" },
+      "supportsAnatomyExplode": true,
+      "defaultSpeedPctPerSec": 16,
+      "source": "src/utils/threeStudioRenderer.ts & src/utils/actorRenderer.ts"
+    },
+    {
+      "assetId": "car_rig_van",
+      "type": "3d_and_2d_actor_rig",
+      "name": "فان رحلات",
+      "modelId": "van",
+      "colors": { "primary": "#7395B5", "accent": "#F2ECE1" },
+      "supportsAnatomyExplode": true,
+      "defaultSpeedPctPerSec": 14,
+      "source": "src/utils/threeStudioRenderer.ts & src/utils/actorRenderer.ts"
+    },
+    {
+      "assetId": "car_rig_police",
+      "type": "3d_and_2d_actor_rig",
+      "name": "دورية الطريق (بأضواء طوارئ 3D)",
+      "modelId": "police",
+      "colors": { "primary": "#ECECE8", "accent": "#272D36" },
+      "supportsAnatomyExplode": true,
+      "defaultSpeedPctPerSec": 22,
+      "source": "src/utils/threeStudioRenderer.ts & src/utils/actorRenderer.ts"
+    },
+    {
+      "assetId": "car_rig_moto",
+      "type": "3d_and_2d_actor_rig",
+      "name": "دراجة صحراوية",
+      "modelId": "moto",
+      "colors": { "primary": "#D98E45", "accent": "#2B2B2E" },
+      "supportsAnatomyExplode": true,
+      "defaultSpeedPctPerSec": 23,
+      "source": "src/utils/threeStudioRenderer.ts & src/utils/actorRenderer.ts"
+    },
+    {
+      "assetId": "person_rig_vault_6",
+      "type": "3d_and_2d_character_rigs",
+      "name": "خزنة الأشخاص (6 شخصيات مفصلية)",
+      "models": ["traveler", "attendant", "driver", "explorer", "photographer", "biker"],
+      "supportsAnatomyExplode": true,
+      "supportsWalkCycle": true,
+      "source": "src/utils/threeStudioRenderer.ts & src/utils/actorRenderer.ts"
+    }
+  ],
+  "audioAssets": [
+    {
+      "assetId": "synth_cinematic",
+      "type": "web_audio_synth_track",
+      "mood": "سينمائي / افتتاحية / سرد قصصي",
+      "recommendedVolumePct": 62,
+      "fadeInSec": 0.8,
+      "fadeOutSec": 1.2,
+      "source": "src/utils/audioSynth.ts (preset: 'cinematic')",
+      "license": "Generated locally via Web Audio API (royalty-free)"
+    },
+    {
+      "assetId": "synth_ambient",
+      "type": "web_audio_synth_track",
+      "mood": "هادئ / توضيحي / تفكيك 3D",
+      "recommendedVolumePct": 55,
+      "fadeInSec": 0.9,
+      "fadeOutSec": 1.2,
+      "source": "src/utils/audioSynth.ts (preset: 'ambient')",
+      "license": "Generated locally via Web Audio API (royalty-free)"
+    },
+    {
+      "assetId": "synth_pulse",
+      "type": "web_audio_synth_track",
+      "mood": "حماس / مطاردة / سايبر ليلي",
+      "recommendedVolumePct": 65,
+      "fadeInSec": 0.4,
+      "fadeOutSec": 1.0,
+      "source": "src/utils/audioSynth.ts (preset: 'pulse')",
+      "license": "Generated locally via Web Audio API (royalty-free)"
+    },
+    {
+      "assetId": "synth_lofi",
+      "type": "web_audio_synth_track",
+      "mood": "دافئ / رحلات / يوميات",
+      "recommendedVolumePct": 58,
+      "fadeInSec": 0.6,
+      "fadeOutSec": 1.0,
+      "source": "src/utils/audioSynth.ts (preset: 'lofi')",
+      "license": "Generated locally via Web Audio API (royalty-free)"
+    }
+  ],
+  "overlayPresets": [
+    { "assetId": "overlay_hud", "preset": "hud", "useWhen": "التقارير التقنية والمشاهد المستقبلية" },
+    { "assetId": "overlay_rec", "preset": "rec", "useWhen": "مشاهد الكاميرا التوثيقية" },
+    { "assetId": "overlay_grid", "preset": "grid", "useWhen": "موازنة التكوين (Rule of Thirds)" },
+    { "assetId": "overlay_frame", "preset": "frame", "useWhen": "الأشرطة السينمائية العلوية والسفلية" }
+  ]
+}

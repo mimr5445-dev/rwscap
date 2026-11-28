@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RWSCap — Video Manifest & Production Architecture</title>
+    <style>
+      :root {
+        --bg: #141414;
+        --panel: #1c1c1c;
+        --card: #24262a;
+        --border: rgba(255, 255, 255, 0.09);
+        --cyan: #00cae0;
+        --cyan-ink: #09181c;
+        --text: #f3f4f6;
+        --muted: #9ca3af;
+        --pass: #22c55e;
+        --warn: #f59e0b;
+        --fail: #ef4444;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: rgba(20, 20, 20, 0.92);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--border);
+        padding: 14px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .brand { display: flex; align-items: center; gap: 10px; }
+      .badge {
+        display: inline-block;
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        background: rgba(0, 202, 224, 0.16);
+        color: var(--cyan);
+      }
+      .btn {
+        background: var(--cyan);
+        color: var(--cyan-ink);
+        text-decoration: none;
+        padding: 7px 14px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 700;
+      }
+      main { max-width: 1120px; margin: 0 auto; padding: 20px; display: grid; gap: 18px; }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 18px;
+      }
+      h1 { margin: 0; font-size: 18px; }
+      h2 { margin: 0 0 12px; font-size: 15.5px; color: var(--cyan); }
+      .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        font-size: 13px;
+      }
+      .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: middle; margin-left: 6px; border: 1px solid rgba(255,255,255,0.2); }
+      table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+      th, td { text-align: right; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+      th { color: var(--muted); font-weight: 600; }
+      .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+      .tag-ok { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+      .tag-warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+      .tag-err { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+      .muted { color: var(--muted); font-size: 12px; }
+      code { background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; font-size: 11.5px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <h1>RWSCap · Video Manifest & Production Architecture</h1>
+        <span class="badge">ai-motion-production-architect</span>
+      </div>
+      <a class="btn" href="/">العودة إلى المحرر ↩</a>
+    </header>
+
+    <main id="app">
+      <section><p class="muted">جاري تحميل ملفات الـ Manifest المعيارية...</p></section>
+    </main>
+
+    <script>
+      async function loadAll() {
+        const root = document.getElementById('app');
+        try {
+          const [manifest, assets, templates, review] = await Promise.all([
+            fetch('/manifest/video-manifest.json').then((r) => r.json()),
+            fetch('/manifest/assets-catalog.json').then((r) => r.json()),
+            fetch('/manifest/templates-catalog.json').then((r) => r.json()),
+            fetch('/manifest/review-log.json').then((r) => r.json()),
+          ]);
+
+          const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+          const statusTag = (st) => {
+            const u = String(st).toUpperCase();
+            if (u.includes('WORKING') || u === 'VERIFIED' || u === 'APPROVED' || u.startsWith('PASS'))
+              return `<span class="tag tag-ok">${esc(st)}</span>`;
+            if (u.includes('NOT_TESTED') || u.includes('UNVERIFIED') || u.includes('PARTIAL') || u.includes('DEFERRED'))
+              return `<span class="tag tag-warn">${esc(st)}</span>`;
+            return `<span class="tag tag-err">${esc(st)}</span>`;
+          };
+
+          const idSec = manifest.sectionA_projectIdentity;
+          const pal = manifest.sectionB_visualIdentity.palette;
+
+          root.innerHTML = `
+            <section>
+              <h2>القسم A & B · هوية المشروع والهوية البصرية</h2>
+              <div class="grid">
+                <div class="card"><strong>${esc(idSec.name)}</strong><div class="muted">${esc(idSec.overallDirectingStyle)}</div></div>
+                <div class="card"><strong>الإخراج الافتراضي</strong><div class="muted">${esc(idSec.defaultResolution)} · ${esc(idSec.defaultAspectRatio)} · ${esc(idSec.defaultFps)} FPS · WebM</div></div>
+                <div class="card">
+                  <strong>لوحة الألوان المعتمدة (DESIGN.md)</strong>
+                  <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px;">
+                    ${Object.entries(pal).map(([k, v]) => `<span><span class="swatch" style="background:${esc(v)}"></span><code>${esc(v)}</code></span>`).join('')}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section>
+              <h2>القسم H · جرد الأدوات والمهارات (تمييز Framework / Library / Engine / Skill / MCP)</h2>
+              <div style="overflow-x:auto">
+                <table>
+                  <thead><tr><th>المكوّن</th><th>النوع</th><th>الوظيفة</th><th>الحالة الفعلية</th><th>الدليل</th></tr></thead>
+                  <tbody>
+                    ${manifest.sectionH_toolsAndSkillsInventory.map((t) => `
+                      <tr>
+                        <td><strong>${esc(t.name)}</strong><div class="muted">${esc(t.source)}</div></td>
+                        <td><code>${esc(t.category)}</code></td>
+                        <td>${esc(t.role)}</td>
+                        <td>${statusTag(t.status)}</td>
+                        <td class="muted">${esc(t.testEvidence)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section>
+              <h2>مكتبة القوالب القابلة لإعادة الاستخدام (Template Library — ${templates.templates.length} قوالب)</h2>
+              <div class="grid">
+                ${templates.templates.map((tpl) => `
+                  <div class="card">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                      <strong>${esc(tpl.name)}</strong>
+                      ${tpl.isReferenceScene ? '<span class="badge">مشهد مرجعي</span>' : ''}
+                    </div>
+                    <p class="muted" style="margin:6px 0">${esc(tpl.purpose)}</p>
+                    <div class="muted">المدة الافتراضية: <code>${esc(tpl.defaultDurationSec)}s</code> · المدخلات: <code>${esc(tpl.inputs.join(', '))}</code></div>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <section>
+              <h2>مكتبة الأصول الدلالية (Asset Library — ${assets.visualAssets.length} بصري · ${assets.audioAssets.length} صوتي)</h2>
+              <div class="grid">
+                ${assets.visualAssets.map((a) => `
+                  <div class="card">
+                    <strong>${esc(a.name)}</strong> <span class="muted">(${esc(a.assetId)})</span>
+                    <div class="muted" style="margin-top:4px">${esc(a.suitableFor || a.source)}</div>
+                  </div>
+                `).join('')}
+                ${assets.audioAssets.map((a) => `
+                  <div class="card">
+                    <strong>صوت: ${esc(a.assetId)}</strong>
+                    <div class="muted" style="margin-top:4px">${esc(a.mood)} · حجم مقترح ${esc(a.recommendedVolumePct)}%</div>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <section>
+              <h2>جدول الفجوات وتدقيق Video Director QA (البند 13 و15)</h2>
+              <div style="overflow-x:auto">
+                <table>
+                  <thead><tr><th>النظام الفرعي</th><th>الحالة</th><th>الفجوة / الملاحظة الفعلية</th><th>الأولوية</th></tr></thead>
+                  <tbody>
+                    ${review.projectGapAudit.map((g) => `
+                      <tr>
+                        <td><strong>${esc(g.subsystem)}</strong></td>
+                        <td>${statusTag(g.status)}</td>
+                        <td>${esc(g.gap)}</td>
+                        <td><code>${esc(g.priority)}</code></td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          `;
+        } catch (err) {
+          root.innerHTML = `<section><p style="color:#fca5a5">تعذر تحميل ملفات الـ Manifest: ${String(err)}</p></section>`;
+        }
+      }
+      loadAll();
+    </script>
+  </body>
+</html>

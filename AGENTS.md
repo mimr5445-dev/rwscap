@@ -21,7 +21,8 @@
 | تدقيق وإصلاح الوصولية (WCAG 2.2) | `fixing-accessibility` + `a11y-audit` | `.agents/skills/ui-skills/fixing-accessibility/SKILL.md` |
 | تحسين SEO والبيانات الوصفية (`index.html`) | `fixing-metadata` | `.agents/skills/ui-skills/fixing-metadata/SKILL.md` |
 | أداء الحركة / Canvas / الرسوم المتحركة | `fixing-motion-performance` + `remotion-motion-graphics` | `.agents/skills/ui-skills/fixing-motion-performance/SKILL.md` |
-| أفلام إبداعية / لقطات سينمائية / 3D / موشن جرافيك | `video-shotcraft` + `huashu-motion` + `animate` + `lemo-opuscar` + `mg-styles-15` + `anatomy-reveal` + `blender-mcp` (مع `three` و`gsap`) | `.agents/skills/video-motion-repos/CATALOG.md` |
+| أفلام إبداعية / لقطات سينمائية / 3D / موشن جرافيك | `ai-motion-production-architect` + `video-shotcraft` + `huashu-motion` + `animate` + `lemo-opuscar` + `mg-styles-15` + `anatomy-reveal` + `blender-mcp` (مع `three` و`gsap`) | `.agents/skills/ai-motion-production-architect/SKILL.md` و`.agents/skills/video-motion-repos/CATALOG.md` |
+| مراجعة إنتاج / Video Manifest / قوالب وأصول | `ai-motion-production-architect` | `public/manifest/video-manifest.json` و`public/manifest-viewer.html` |
 | كتابة كود جديد أو تعديل منطق (TDD) | `test-driven-development` + `write-tests` + `senior-qa` | `.agents/skills/superpowers/test-driven-development/SKILL.md` |
 | تشخيص خطأ أو سلوك غير متوقع | `systematic-debugging` + `root-cause-tracing` + `smart-error-ledger` | `.agents/skills/superpowers/systematic-debugging/SKILL.md` |
 | مراجعة البنية المعمارية والأمان والكود | `senior-architect` + `senior-security` + `code-reviewer` + `review-local-changes` | `.agents/skills/skills-2-curated/code-reviewer/SKILL.md` |
