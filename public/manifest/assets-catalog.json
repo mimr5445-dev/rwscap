@@ -71,6 +71,18 @@
       "license": "User-supplied workspace asset"
     },
     {
+      "assetId": "backdrop_expanded_city_07",
+      "type": "scene_backdrop_image",
+      "name": "المدينة الواسعة المنظّمة الإيزومترية (18 حيّاً · 6 جادات · دوار مركزي)",
+      "path": "/scenes/expanded-city.jpg",
+      "format": "JPEG",
+      "dimensions": { "width": 1440, "height": 1080, "aspectRatio": "4:3" },
+      "fileSizeBytes": 396395,
+      "suitableFor": "سيناريو المدينة الواسعة لمدة دقيقتين (120 ثانية / 6 فصول) بحركة منظمة لـ 10 سيارات و6 مشاة وجولة كاميرا بانورامية",
+      "notSuitableFor": "المشاهد العمودية الضيقة بدون تكييف أبعاد",
+      "license": "Deterministic architectural vector scene generated in-workspace"
+    },
+    {
       "assetId": "isometric_dark_buildings_kit",
       "type": "isometric_prop_pack_png",
       "name": "حزمة المباني والعناصر الإيزومترية الداكنة (7 قطع PNG شفافة)",

@@ -55,7 +55,8 @@ export type SceneBackdropId =
   | 'night-farm'
   | 'country-chapel'
   | 'smart-campus-3d'
-  | 'highway-convoy';
+  | 'highway-convoy'
+  | 'expanded-city';
 
 export type ActorKind = 'car' | 'person' | 'prop';
 
@@ -140,7 +141,8 @@ export type StudioCameraPresetId =
   | 'hero-reveal'
   | 'orbit'
   | 'dolly-push'
-  | 'drone';
+  | 'drone'
+  | 'city-tour';
 
 export type StudioLightingId = 'noon' | 'sunset' | 'night';
 

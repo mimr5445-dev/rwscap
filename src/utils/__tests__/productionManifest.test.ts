@@ -65,7 +65,7 @@ describe('AI Motion Production Architect — Reference Scene, Reusable Templates
   });
 
   it('reuses templates cleanly across custom content inputs without mutating template defaults', () => {
-    expect(PRODUCTION_TEMPLATES.length).toBe(3);
+    expect(PRODUCTION_TEMPLATES.length).toBe(4);
 
     const custom = instantiateProductionTemplate('anatomy-3d-explainer', {
       title: 'استعراض شاحنة الدفع الرباعي',
@@ -130,7 +130,7 @@ describe('AI Motion Production Architect — Reference Scene, Reusable Templates
     );
     expect(Array.isArray(videoManifest.sectionH_toolsAndSkillsInventory)).toBe(true);
     expect(videoManifest.sectionH_toolsAndSkillsInventory.length).toBeGreaterThanOrEqual(6);
-    expect(templatesCatalog.templates.length).toBe(3);
+    expect(templatesCatalog.templates.length).toBe(4);
     expect(assetsCatalog.visualAssets.length).toBeGreaterThanOrEqual(8);
     expect(reviewLog.projectGapAudit.length).toBeGreaterThanOrEqual(8);
     expect(motionSpecs.referenceMotionSpecs.length).toBeGreaterThanOrEqual(3);

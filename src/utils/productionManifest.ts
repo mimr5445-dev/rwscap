@@ -24,9 +24,14 @@ import {
 } from './sceneActors';
 import { getHighwayCurbs, isPointOnDrivableRoad } from './roadPhysics';
 import { detectSceneBackdropId } from './sceneCatalog';
+import {
+  createExpandedCityProjectState,
+  EXPANDED_CITY_DURATION_SEC,
+} from './expandedCityScenario';
 import { clamp } from './time';
 
 export type ProductionTemplateId =
+  | 'expanded-city-2min'
   | 'desert-station-reference'
   | 'anatomy-3d-explainer'
   | 'cyber-highway-promo';
@@ -63,6 +68,25 @@ function buildSynthWaveform(seed: number, length = 36): number[] {
 }
 
 export const PRODUCTION_TEMPLATES: ProductionTemplateSpec[] = [
+  {
+    id: 'expanded-city-2min',
+    isReferenceScene: true,
+    name: 'المدينة الواسعة المنظّمة (سيناريو دقيقتين)',
+    subtitle: '6 جادات + دوار مركزي + 10 سيارات + 6 مشاة + جولة كاميرا 6 فصول (02:00)',
+    badge: '02:00 ★',
+    defaultInputs: {
+      title: 'المدينة الواسعة · حركة مرورية ومشاة منظّمة (02:00)',
+      subtitle: '10 مركبات و6 مشاة يتحركون بانسيابية طوال دقيقتين عبر 6 فصول',
+      duration: EXPANDED_CITY_DURATION_SEC,
+      carModel: 'sedan',
+      personModel: 'photographer',
+      lighting: 'noon',
+      filmStyle: 'isometric-3d',
+      cameraPreset: 'city-tour',
+      motionEase: 'power2.inOut',
+      audioPreset: 'cinematic',
+    },
+  },
   {
     id: 'desert-station-reference',
     isReferenceScene: true,
@@ -152,7 +176,36 @@ export function instantiateProductionTemplate(
     ...(overrides || {}),
   };
 
-  const totalDur = clamp(Number(merged.duration.toFixed(2)), 6, 30);
+  if (templateId === 'expanded-city-2min') {
+    const city = createExpandedCityProjectState();
+    const customTexts = city.textItems.map((item, idx) =>
+      idx === 0 && overrides?.title ? { ...item, text: overrides.title } : item,
+    );
+    const customStudio: StudioConfig = {
+      ...(city.studioConfig as StudioConfig),
+      lighting: merged.lighting,
+      filmStyle: merged.filmStyle,
+      cameraPreset: merged.cameraPreset,
+      motionEase: merged.motionEase,
+    };
+    return {
+      spec,
+      projectSlice: {
+        clips: city.clips,
+        audioClips: city.audioClips,
+        textItems: customTexts,
+        stickers: city.stickers,
+        overlays: city.overlays,
+        sceneActors: city.sceneActors,
+        studioConfig: customStudio,
+        aspectRatio: city.aspectRatio,
+        filter: city.filter,
+        adjustments: city.adjustments,
+      },
+    };
+  }
+
+  const totalDur = clamp(Number(merged.duration.toFixed(2)), 6, 180);
   const clip1Dur = Number((totalDur * 0.58).toFixed(2));
   const clip2Dur = Number((totalDur - clip1Dur).toFixed(2));
   const transitionId =
@@ -177,7 +230,7 @@ export function instantiateProductionTemplate(
       name: `${spec.name} (المشهد 1)`,
       sourceStart: 0,
       duration: clip1Dur,
-      maxDuration: 60,
+      maxDuration: 180,
       speed: 1,
       volume: 0,
       srcUrl: DESERT_STATION_SCENE_URL,
@@ -197,7 +250,7 @@ export function instantiateProductionTemplate(
       name: `${spec.name} (المشهد 2)`,
       sourceStart: 0,
       duration: clip2Dur,
-      maxDuration: 60,
+      maxDuration: 180,
       speed: 1,
       volume: 0,
       srcUrl: DESERT_STATION_SCENE_URL,
@@ -855,12 +908,22 @@ export function buildStoryboardBeats(project: ProjectState): StoryboardBeat[] {
   const cameraPreset = cfg?.cameraPreset ?? 'static';
   const lighting = cfg?.lighting ?? 'noon';
 
-  const specs: Array<{ phase: StoryboardBeat['phase']; label: string; time: number }> = [
-    { phase: 'hook', label: 'الخطاف البصري (0–2.5ث)', time: Math.min(0.6, totalDuration * 0.1) },
-    { phase: 'build', label: 'تطور الحركة والمسار', time: Number((totalDuration * 0.34).toFixed(2)) },
-    { phase: 'peak', label: 'الذروة والتفاعل', time: Number((totalDuration * 0.66).toFixed(2)) },
-    { phase: 'outro', label: 'الإغلاق والتلاشي', time: Number((totalDuration * 0.92).toFixed(2)) },
-  ];
+  const specs: Array<{ idSuffix: string; phase: StoryboardBeat['phase']; label: string; time: number }> =
+    totalDuration >= 60
+      ? [
+          { idSuffix: 'act-1', phase: 'hook', label: 'الفصل ١ · الافتتاح وبوابة المدينة (00:00)', time: 1.5 },
+          { idSuffix: 'act-2', phase: 'build', label: 'الفصل ٢ · نبض الدوار المركزي (00:25)', time: Number((totalDuration * 0.21).toFixed(2)) },
+          { idSuffix: 'act-3', phase: 'build', label: 'الفصل ٣ · الحديقة المركزية والمشاة (00:46)', time: Number((totalDuration * 0.38).toFixed(2)) },
+          { idSuffix: 'act-4', phase: 'peak', label: 'الفصل ٤ · الحي المالي والأبراج (01:08)', time: Number((totalDuration * 0.56).toFixed(2)) },
+          { idSuffix: 'act-5', phase: 'peak', label: 'الفصل ٥ · حي المحطة والسوق والسكني (01:28)', time: Number((totalDuration * 0.74).toFixed(2)) },
+          { idSuffix: 'act-6', phase: 'outro', label: 'الفصل ٦ · البانوراما والإغلاق (01:52)', time: Number((totalDuration * 0.93).toFixed(2)) },
+        ]
+      : [
+          { idSuffix: 'hook', phase: 'hook', label: 'الخطاف البصري (0–2.5ث)', time: Math.min(0.6, totalDuration * 0.1) },
+          { idSuffix: 'build', phase: 'build', label: 'تطور الحركة والمسار', time: Number((totalDuration * 0.34).toFixed(2)) },
+          { idSuffix: 'peak', phase: 'peak', label: 'الذروة والتفاعل', time: Number((totalDuration * 0.66).toFixed(2)) },
+          { idSuffix: 'outro', phase: 'outro', label: 'الإغلاق والتلاشي', time: Number((totalDuration * 0.92).toFixed(2)) },
+        ];
 
   return specs.map((spec) => {
     let activeActorsCount = 0;
@@ -897,7 +960,7 @@ export function buildStoryboardBeats(project: ProjectState): StoryboardBeat[] {
     }
 
     return {
-      id: `beat-${spec.phase}`,
+      id: `beat-${spec.idSuffix}`,
       phase: spec.phase,
       label: spec.label,
       time: Number(spec.time.toFixed(2)),

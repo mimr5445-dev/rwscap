@@ -166,11 +166,12 @@ describe('Desert Station Road, Lane, Curb & Natural Motion Physics', () => {
   it('keeps all vehicles across Auto Director scenarios & Reference Scene strictly on drivable asphalt', () => {
     for (const sc of AUTO_DIRECTOR_SCENARIOS) {
       const built = sc.build();
+      const targetScene = sc.targetSceneId ?? 'desert-station';
       for (const actor of built.actors) {
         if (actor.kind !== 'car') continue;
         for (const kf of actor.keyframes) {
           expect(
-            isPointOnDrivableRoad(kf.x, kf.y),
+            isPointOnDrivableRoad(kf.x, kf.y, targetScene),
             `Scenario ${sc.id} car ${actor.id} keyframe (${kf.x}, ${kf.y}) left road!`,
           ).toBe(true);
         }
@@ -186,8 +187,9 @@ describe('Desert Station Road, Lane, Curb & Natural Motion Physics', () => {
     }
   });
 
-  it('registers all 5 curated scenes and enforces per-scene road containment across night-farm, chapel, campus & convoy', () => {
-    expect(SCENE_CATALOG).toHaveLength(5);
+  it('registers all 6 curated scenes and enforces per-scene road containment across night-farm, chapel, campus, convoy & expanded-city', () => {
+    expect(SCENE_CATALOG).toHaveLength(6);
+    expect(detectSceneBackdropId('/scenes/expanded-city.jpg')).toBe('expanded-city');
     expect(detectSceneBackdropId('/scenes/night-farm.jpg')).toBe('night-farm');
     expect(detectSceneBackdropId('/scenes/country-chapel.jpg')).toBe('country-chapel');
     expect(detectSceneBackdropId('/scenes/smart-campus-3d.jpg')).toBe('smart-campus-3d');
