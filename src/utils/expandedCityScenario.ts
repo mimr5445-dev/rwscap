@@ -13,13 +13,16 @@ import {
 import { getExpandedCityRoundaboutNormRadius } from './roadPhysics';
 import { clamp } from './time';
 
-export const EXPANDED_CITY_DURATION_SEC = 120;
+export const EXPANDED_CITY_DURATION_SEC = 60;
+/**
+ * Slight overshoot past 60.0s ensures all 16 actors remain in smooth continuous motion
+ * straight through the final frame (`t = 60.0s`) without ever braking to a standstill!
+ */
+const CONTINUOUS_MOTION_END_SEC = 60.3;
 
 interface GridNode {
   x: number;
   y: number;
-  /** Optional hold duration in seconds at this node (e.g. unloading / photography pause) */
-  holdSec?: number;
 }
 
 /**
@@ -63,22 +66,20 @@ const N = {
 } as const;
 
 /**
- * Generates mathematically lane-locked keyframes along an ordered road polyline.
+ * Generates mathematically lane-locked, ZERO-STOP continuous keyframes along an ordered road polyline.
  * - Inserts corner-stabilizer points (`14%` & `86%` along each block) plus midpoints
  *   so the Centripetal Catmull-Rom spline NEVER overshoots onto sidewalks or curbs!
  * - Offsets straight segments cleanly into the right-hand lane (`±0.72%` vertical offset)
  *   while keeping roundabout curves cleanly centered on the orbital asphalt ring.
- * - Distributes timestamps proportionally by visual arc length (`4:3` aspect corrected)
- *   so vehicles glide at calm, natural, rock-steady urban speeds throughout all 120 seconds.
+ * - Strictly continuous arc-length timing from `0.0s` to `60.3s` with ZERO pauses!
  */
-function buildLaneLockedKeyframes(
+function buildContinuousLaneKeyframes(
   nodes: GridNode[],
-  startTime: number,
-  endTime: number,
+  endTime = CONTINUOUS_MOTION_END_SEC,
   laneOffset = 0.72,
 ): ActorKeyframe[] {
   if (nodes.length < 2) {
-    return [{ time: startTime, x: nodes[0]?.x ?? 50, y: nodes[0]?.y ?? 50 }];
+    return [{ time: 0, x: nodes[0]?.x ?? 50, y: nodes[0]?.y ?? 50 }];
   }
 
   const dense: GridNode[] = [];
@@ -96,15 +97,15 @@ function buildLaneLockedKeyframes(
     const shift = isRoundaboutSeg ? 0 : laneOffset;
     const yShift = Math.abs(dx) > 0.5 ? (dx > 0 ? shift : -shift) : 0;
 
-    const pushPt = (t: number, holdSec?: number) => {
+    const pushPt = (t: number) => {
       const px = clamp(a.x + dx * t, 4.5, 95.5);
       const py = clamp(a.y + dy * t + yShift, 8.2, 94.2);
       const last = dense[dense.length - 1];
-      if (last && Math.hypot(px - last.x, py - last.y) < 0.45 && !holdSec) return;
-      dense.push({ x: Number(px.toFixed(2)), y: Number(py.toFixed(2)), holdSec });
+      if (last && Math.hypot(px - last.x, py - last.y) < 0.45) return;
+      dense.push({ x: Number(px.toFixed(2)), y: Number(py.toFixed(2)) });
     };
 
-    if (i === 0) pushPt(0, a.holdSec);
+    if (i === 0) pushPt(0);
 
     if (len > 9) {
       pushPt(0.14);
@@ -113,98 +114,61 @@ function buildLaneLockedKeyframes(
     } else if (len > 4.5) {
       pushPt(0.5);
     }
-    pushPt(1, b.holdSec);
+    pushPt(1);
   }
 
   const aspectWH = 4 / 3;
   let totalDist = 0;
-  let totalHold = 0;
   const segDists: number[] = [0];
   for (let i = 1; i < dense.length; i++) {
     const d = Math.hypot((dense[i].x - dense[i - 1].x) * aspectWH, dense[i].y - dense[i - 1].y);
     totalDist += d;
     segDists.push(d);
   }
-  for (const pt of dense) {
-    if (pt.holdSec && pt.holdSec > 0) totalHold += pt.holdSec;
-  }
 
-  const moveBudget = Math.max(1, endTime - startTime - totalHold);
   const keyframes: ActorKeyframe[] = [];
-  let cursorTime = startTime;
+  let cursorTime = 0;
 
   for (let i = 0; i < dense.length; i++) {
     if (i > 0 && totalDist > 0) {
-      cursorTime += (segDists[i] / totalDist) * moveBudget;
+      cursorTime += (segDists[i] / totalDist) * endTime;
     }
-    const tRound = Number(clamp(cursorTime, startTime, endTime).toFixed(2));
+    const tRound = Number(clamp(cursorTime, 0, endTime).toFixed(2));
     keyframes.push({ time: tRound, x: dense[i].x, y: dense[i].y });
-
-    if (dense[i].holdSec && dense[i].holdSec! > 0) {
-      cursorTime = Math.min(endTime, cursorTime + dense[i].holdSec!);
-      const tHold = Number(cursorTime.toFixed(2));
-      if (tHold > tRound + 0.05) {
-        keyframes.push({
-          time: tHold,
-          x: dense[i].x,
-          y: dense[i].y,
-          actionLabel: 'توقف منظّم ومؤقت',
-        });
-      }
-    }
   }
 
   return keyframes;
 }
 
 /**
- * Generates smooth pedestrian walkway keyframes along parks, terraces, and block sidewalks.
+ * Generates strictly continuous, ZERO-STOP pedestrian walkway keyframes along parks & block sidewalks.
  */
-function buildWalkwayKeyframes(
+function buildContinuousWalkwayKeyframes(
   nodes: GridNode[],
-  startTime: number,
-  endTime: number,
+  endTime = CONTINUOUS_MOTION_END_SEC,
 ): ActorKeyframe[] {
   const aspectWH = 4 / 3;
   let totalDist = 0;
-  let totalHold = 0;
   const segDists: number[] = [0];
   for (let i = 1; i < nodes.length; i++) {
     const d = Math.hypot((nodes[i].x - nodes[i - 1].x) * aspectWH, nodes[i].y - nodes[i - 1].y);
     totalDist += d;
     segDists.push(d);
   }
-  for (const pt of nodes) {
-    if (pt.holdSec && pt.holdSec > 0) totalHold += pt.holdSec;
-  }
 
-  const moveBudget = Math.max(1, endTime - startTime - totalHold);
   const keyframes: ActorKeyframe[] = [];
-  let cursorTime = startTime;
+  let cursorTime = 0;
 
   for (let i = 0; i < nodes.length; i++) {
     if (i > 0 && totalDist > 0) {
-      cursorTime += (segDists[i] / totalDist) * moveBudget;
+      cursorTime += (segDists[i] / totalDist) * endTime;
     }
-    const tNow = Number(clamp(cursorTime, startTime, endTime).toFixed(2));
+    const tNow = Number(clamp(cursorTime, 0, endTime).toFixed(2));
     keyframes.push({
       time: tNow,
       x: Number(nodes[i].x.toFixed(2)),
       y: Number(nodes[i].y.toFixed(2)),
     });
-
-    if (nodes[i].holdSec && nodes[i].holdSec! > 0) {
-      cursorTime = Math.min(endTime, cursorTime + nodes[i].holdSec!);
-      const tHold = Number(cursorTime.toFixed(2));
-      if (tHold > tNow + 0.05) {
-        keyframes.push({
-          time: tHold,
-          x: Number(nodes[i].x.toFixed(2)),
-          y: Number(nodes[i].y.toFixed(2)),
-          actionLabel: 'وقفة تأمل على الممشى',
-        });
-      }
-    }
   }
 
   return keyframes;
@@ -234,11 +198,11 @@ export const EXPANDED_CITY_STUDIO_CONFIG: StudioConfig = {
 };
 
 /**
- * Builds the complete organized cast of **16 living actors (10 vehicles + 6 pedestrians)**
- * choreographed smoothly across the full **2-minute (120.0s)** wide-city simulation!
+ * Builds the complete organized cast of **16 continuously moving actors (10 vehicles + 6 pedestrians)**
+ * across a full **1-minute (60.0s)** wide-city choreography with **ZERO stops and ZERO standing actors**!
  */
 export function buildExpandedCityActors(): SceneActor[] {
-  // 1. Desert Sedan — Full Counter-Clockwise Grand Ring Road Tour (2 continuous laps, 0 -> 120s)
+  // 1. Desert Sedan — Full Counter-Clockwise Grand Ring Road Lap (continuous 0 -> 60s)
   const ringCCW: GridNode[] = [
     N.NORTH_ARCH,
     N.NW_STATION,
@@ -250,16 +214,9 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.NE_TOWER,
     N.NORTH_ARCH,
     N.NW_STATION,
-    N.WEST_GATE,
-    N.SW_MARKET,
-    N.SOUTH_PLAZA,
-    N.SE_PLAZA,
-    N.EAST_GATE,
-    N.NE_TOWER,
-    N.NORTH_ARCH,
   ];
 
-  // 2. Crimson Sedan — Grand Boulevard B1 (SW <-> NE) with graceful Central Roundabout orbit!
+  // 2. Crimson Sedan — Grand Boulevard B1 (SW <-> NE) with graceful Central Roundabout orbit
   const b1RoundaboutLoop: GridNode[] = [
     N.B1_SW_ENTRY,
     N.SW_MARKET,
@@ -278,14 +235,6 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.RB_SW,
     N.SW_MARKET,
     N.B1_SW_ENTRY,
-    N.SW_MARKET,
-    N.RB_SW,
-    N.RB_S,
-    N.RB_SE,
-    N.RB_E,
-    N.RB_NE,
-    N.NE_TOWER,
-    N.B1_NE_EXIT,
   ];
 
   // 3. Silver Pickup — Grand Boulevard A1 (NW -> Roundabout -> SE -> East Loop -> NW)
@@ -304,16 +253,9 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.NE_TOWER,
     N.NORTH_ARCH,
     N.NW_STATION,
-    N.RB_NW,
-    N.RB_W,
-    N.RB_SW,
-    N.RB_S,
-    N.RB_SE,
-    N.SE_PLAZA,
-    N.A1_SE_EXIT,
   ];
 
-  // 4. City Police Cruiser — Downtown Patrol Weaving Through All 4 Core Districts & Roundabout
+  // 4. City Police Cruiser — Non-Stop Downtown Patrol Weaving Through All Core Districts & Roundabout
   const policePatrol: GridNode[] = [
     N.SE_PLAZA,
     N.EAST_GATE,
@@ -329,16 +271,9 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.RB_SE,
     N.SE_PLAZA,
     N.SOUTH_PLAZA,
-    N.SW_MARKET,
-    N.WEST_GATE,
-    N.NW_STATION,
-    N.NORTH_ARCH,
-    N.NE_TOWER,
-    N.EAST_GATE,
-    N.SE_PLAZA,
   ];
 
-  // 5. Commercial Delivery Van — Northern Tech & Financial Towers Circuit (A2 -> B3 -> A3 -> B2)
+  // 5. Commercial Delivery Van — Continuous Tech & Financial Towers Circuit (ZERO stops!)
   const vanCommercial: GridNode[] = [
     N.A2_NW_ENTRY,
     N.NORTH_ARCH,
@@ -348,19 +283,11 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.SOUTH_PLAZA,
     N.SW_MARKET,
     N.WEST_GATE,
-    { ...N.NW_STATION, holdSec: 3.5 },
-    N.NORTH_ARCH,
-    N.NE_TOWER,
-    N.EAST_GATE,
-    N.SE_PLAZA,
-    N.SOUTH_PLAZA,
-    N.SW_MARKET,
-    N.WEST_GATE,
     N.NW_STATION,
     N.NORTH_ARCH,
   ];
 
-  // 6. Heavy Logistics Truck — Clockwise Outer Supply Ring with Scheduled 4s Station Unload
+  // 6. Heavy Logistics Truck — Continuous Clockwise Outer Supply Ring (ZERO stops!)
   const truckLogistics: GridNode[] = [
     N.WEST_GATE,
     N.NW_STATION,
@@ -370,16 +297,11 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.SE_PLAZA,
     N.SOUTH_PLAZA,
     N.SW_MARKET,
-    { ...N.WEST_GATE, holdSec: 4.0 },
+    N.WEST_GATE,
     N.NW_STATION,
-    N.NORTH_ARCH,
-    N.NE_TOWER,
-    N.EAST_GATE,
-    N.SE_PLAZA,
-    N.SOUTH_PLAZA,
   ];
 
-  // 7. Sport Coupe — Southern Boulevard A3 & East Skyline B3 Express Loop
+  // 7. Sport Coupe — Southern Boulevard A3 & East Skyline B3 Express Cruise
   const sportExpress: GridNode[] = [
     N.A3_NW_ENTRY,
     N.WEST_GATE,
@@ -393,15 +315,9 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.EAST_GATE,
     N.NE_TOWER,
     N.NORTH_ARCH,
-    N.NW_STATION,
-    N.WEST_GATE,
-    N.SW_MARKET,
-    N.SOUTH_PLAZA,
-    N.SE_PLAZA,
-    N.EAST_GATE,
   ];
 
-  // 8. White Commuter Sedan — Western Civic Ave B2 & Central Park North Shuttle
+  // 8. White Commuter Sedan — Western Civic Ave B2 & Roundabout North Loop
   const whiteCommuter: GridNode[] = [
     N.B2_SW_ENTRY,
     N.WEST_GATE,
@@ -415,11 +331,6 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.RB_NW,
     N.NW_STATION,
     N.WEST_GATE,
-    N.B2_SW_ENTRY,
-    N.WEST_GATE,
-    N.NW_STATION,
-    N.NORTH_ARCH,
-    N.B2_NE_EXIT,
   ];
 
   // 9. Executive SUV — Financial Towers & Northern Skyline Corridor
@@ -434,10 +345,6 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.A2_NW_ENTRY,
     N.NORTH_ARCH,
     N.NE_TOWER,
-    N.EAST_GATE,
-    N.SE_PLAZA,
-    N.SOUTH_PLAZA,
-    N.B3_SW_ENTRY,
   ];
 
   // 10. Agile Delivery Motorcycle — Inner Core Figure-8 Connecting Park, Market & Towers
@@ -456,15 +363,6 @@ export function buildExpandedCityActors(): SceneActor[] {
     N.RB_NW,
     N.NW_STATION,
     N.NORTH_ARCH,
-    N.NE_TOWER,
-    N.EAST_GATE,
-    N.SE_PLAZA,
-    N.RB_SE,
-    N.RB_S,
-    N.RB_SW,
-    N.SW_MARKET,
-    N.WEST_GATE,
-    N.NW_STATION,
   ];
 
   const vehicles: SceneActor[] = [
@@ -479,7 +377,7 @@ export function buildExpandedCityActors(): SceneActor[] {
       speed: 7.2,
       appearTime: 0,
       soundId: 'engine_sedan',
-      keyframes: buildLaneLockedKeyframes(ringCCW, 0, EXPANDED_CITY_DURATION_SEC, 0.72),
+      keyframes: buildContinuousLaneKeyframes(ringCCW, CONTINUOUS_MOTION_END_SEC, 0.72),
     },
     {
       id: 'city-crimson-b1',
@@ -492,7 +390,7 @@ export function buildExpandedCityActors(): SceneActor[] {
       speed: 7.4,
       appearTime: 0,
       soundId: 'engine_sedan',
-      keyframes: buildLaneLockedKeyframes(b1RoundaboutLoop, 0, EXPANDED_CITY_DURATION_SEC, 0.75),
+      keyframes: buildContinuousLaneKeyframes(b1RoundaboutLoop, CONTINUOUS_MOTION_END_SEC, 0.75),
     },
     {
       id: 'city-pickup-a1',
@@ -505,7 +403,7 @@ export function buildExpandedCityActors(): SceneActor[] {
       speed: 7.0,
       appearTime: 0,
       soundId: 'engine_pickup',
-      keyframes: buildLaneLockedKeyframes(a1GrandCruise, 0, EXPANDED_CITY_DURATION_SEC, 0.75),
+      keyframes: buildContinuousLaneKeyframes(a1GrandCruise, CONTINUOUS_MOTION_END_SEC, 0.75),
     },
     {
       id: 'city-police-patrol',
@@ -518,7 +416,7 @@ export function buildExpandedCityActors(): SceneActor[] {
       speed: 7.5,
       appearTime: 0,
       soundId: 'siren_police',
-      keyframes: buildLaneLockedKeyframes(policePatrol, 0, EXPANDED_CITY_DURATION_SEC, 0.7),
+      keyframes: buildContinuousLaneKeyframes(policePatrol, CONTINUOUS_MOTION_END_SEC, 0.7),
     },
     {
       id: 'city-van-commercial',
@@ -529,9 +427,9 @@ export function buildExpandedCityActors(): SceneActor[] {
       accentColor: '#D97706',
       scale: 0.58,
       speed: 6.8,
-      appearTime: 1.5,
+      appearTime: 0,
       soundId: 'engine_van',
-      keyframes: buildLaneLockedKeyframes(vanCommercial, 1.5, EXPANDED_CITY_DURATION_SEC, 0.74),
+      keyframes: buildContinuousLaneKeyframes(vanCommercial, CONTINUOUS_MOTION_END_SEC, 0.74),
     },
     {
       id: 'city-truck-logistics',
@@ -541,10 +439,10 @@ export function buildExpandedCityActors(): SceneActor[] {
       primaryColor: '#B45309',
       accentColor: '#FDE68A',
       scale: 0.62,
-      speed: 6.2,
+      speed: 6.4,
       appearTime: 0,
       soundId: 'engine_truck',
-      keyframes: buildLaneLockedKeyframes(truckLogistics, 0, EXPANDED_CITY_DURATION_SEC, 0.74),
+      keyframes: buildContinuousLaneKeyframes(truckLogistics, CONTINUOUS_MOTION_END_SEC, 0.74),
     },
     {
       id: 'city-sport-boulevard',
@@ -555,9 +453,9 @@ export function buildExpandedCityActors(): SceneActor[] {
       accentColor: '#FEF3C7',
       scale: 0.54,
       speed: 8.2,
-      appearTime: 2.0,
+      appearTime: 0,
       soundId: 'engine_sport',
-      keyframes: buildLaneLockedKeyframes(sportExpress, 2.0, EXPANDED_CITY_DURATION_SEC, 0.74),
+      keyframes: buildContinuousLaneKeyframes(sportExpress, CONTINUOUS_MOTION_END_SEC, 0.74),
     },
     {
       id: 'city-white-commuter',
@@ -568,9 +466,9 @@ export function buildExpandedCityActors(): SceneActor[] {
       accentColor: '#64748B',
       scale: 0.55,
       speed: 7.0,
-      appearTime: 0.5,
+      appearTime: 0,
       soundId: 'engine_sedan',
-      keyframes: buildLaneLockedKeyframes(whiteCommuter, 0.5, EXPANDED_CITY_DURATION_SEC, 0.72),
+      keyframes: buildContinuousLaneKeyframes(whiteCommuter, CONTINUOUS_MOTION_END_SEC, 0.72),
     },
     {
       id: 'city-executive-suv',
@@ -581,9 +479,9 @@ export function buildExpandedCityActors(): SceneActor[] {
       accentColor: '#9CA3AF',
       scale: 0.58,
       speed: 7.1,
-      appearTime: 3.0,
+      appearTime: 0,
       soundId: 'engine_suv',
-      keyframes: buildLaneLockedKeyframes(suvFinancial, 3.0, EXPANDED_CITY_DURATION_SEC, 0.74),
+      keyframes: buildContinuousLaneKeyframes(suvFinancial, CONTINUOUS_MOTION_END_SEC, 0.74),
     },
     {
       id: 'city-moto-courier',
@@ -594,87 +492,75 @@ export function buildExpandedCityActors(): SceneActor[] {
       accentColor: '#E0F2FE',
       scale: 0.52,
       speed: 8.0,
-      appearTime: 1.0,
+      appearTime: 0,
       soundId: 'engine_moto',
-      keyframes: buildLaneLockedKeyframes(motoCourier, 1.0, EXPANDED_CITY_DURATION_SEC, 0.68),
+      keyframes: buildContinuousLaneKeyframes(motoCourier, CONTINUOUS_MOTION_END_SEC, 0.68),
     },
   ];
 
   // =========================================================================
-  // 6 ORGANIZED WALKING PEDESTRIANS (Central Park, Market, Towers, Courtyard)
+  // 6 CONTINUOUSLY WALKING PEDESTRIANS (ZERO STANDING PAUSES — 0.0s -> 60.0s!)
   // Strictly on tiled park walkways & raised block sidewalks — NEVER in traffic!
   // =========================================================================
 
   const parkLoop1: GridNode[] = [
     { x: 44.6, y: 38.0 },
     { x: 50.0, y: 34.2 },
-    { x: 55.4, y: 38.0, holdSec: 3.0 },
-    { x: 50.0, y: 41.8 },
-    { x: 44.6, y: 38.0 },
-    { x: 50.0, y: 34.2, holdSec: 3.0 },
     { x: 55.4, y: 38.0 },
     { x: 50.0, y: 41.8 },
     { x: 44.6, y: 38.0 },
+    { x: 50.0, y: 34.2 },
+    { x: 55.4, y: 38.0 },
   ];
 
   const parkLoop2: GridNode[] = [
     { x: 55.2, y: 38.2 },
-    { x: 50.0, y: 41.6, holdSec: 4.5 },
-    { x: 44.8, y: 38.0 },
-    { x: 50.0, y: 34.4, holdSec: 5.0 },
-    { x: 55.2, y: 38.2 },
-    { x: 50.0, y: 41.6, holdSec: 4.5 },
+    { x: 50.0, y: 41.6 },
     { x: 44.8, y: 38.0 },
     { x: 50.0, y: 34.4 },
     { x: 55.2, y: 38.2 },
+    { x: 50.0, y: 41.6 },
+    { x: 44.8, y: 38.0 },
   ];
 
   const marketSidewalk: GridNode[] = [
     { x: 26.8, y: 50.0 },
-    { x: 32.0, y: 46.4, holdSec: 3.5 },
-    { x: 37.2, y: 50.0 },
-    { x: 32.0, y: 53.6, holdSec: 3.0 },
-    { x: 26.8, y: 50.0 },
     { x: 32.0, y: 46.4 },
-    { x: 37.2, y: 50.0, holdSec: 3.0 },
+    { x: 37.2, y: 50.0 },
     { x: 32.0, y: 53.6 },
     { x: 26.8, y: 50.0 },
+    { x: 32.0, y: 46.4 },
+    { x: 37.2, y: 50.0 },
   ];
 
   const towersSidewalk: GridNode[] = [
     { x: 62.6, y: 50.0 },
     { x: 68.0, y: 53.6 },
-    { x: 73.4, y: 50.0, holdSec: 4.0 },
+    { x: 73.4, y: 50.0 },
     { x: 68.0, y: 46.4 },
-    { x: 62.6, y: 50.0, holdSec: 3.0 },
+    { x: 62.6, y: 50.0 },
     { x: 68.0, y: 53.6 },
     { x: 73.4, y: 50.0 },
-    { x: 68.0, y: 46.4, holdSec: 3.0 },
-    { x: 62.6, y: 50.0 },
   ];
 
   const courtyardSidewalk: GridNode[] = [
     { x: 44.8, y: 62.0 },
     { x: 50.0, y: 65.6 },
-    { x: 55.2, y: 62.0, holdSec: 3.5 },
-    { x: 50.0, y: 58.4 },
-    { x: 44.8, y: 62.0 },
-    { x: 50.0, y: 65.6, holdSec: 3.5 },
     { x: 55.2, y: 62.0 },
     { x: 50.0, y: 58.4 },
     { x: 44.8, y: 62.0 },
+    { x: 50.0, y: 65.6 },
+    { x: 55.2, y: 62.0 },
   ];
 
   const culturalSidewalk: GridNode[] = [
     { x: 26.8, y: 26.0 },
     { x: 32.0, y: 29.5 },
-    { x: 37.2, y: 26.0, holdSec: 3.5 },
-    { x: 32.0, y: 22.5 },
-    { x: 26.8, y: 26.0 },
-    { x: 32.0, y: 29.5, holdSec: 3.5 },
     { x: 37.2, y: 26.0 },
     { x: 32.0, y: 22.5 },
     { x: 26.8, y: 26.0 },
+    { x: 32.0, y: 29.5 },
+    { x: 37.2, y: 26.0 },
   ];
 
   const people: SceneActor[] = [
@@ -689,7 +575,7 @@ export function buildExpandedCityActors(): SceneActor[] {
       speed: 2.8,
       appearTime: 0,
       soundId: 'person_footsteps',
-      keyframes: buildWalkwayKeyframes(parkLoop1, 0, EXPANDED_CITY_DURATION_SEC),
+      keyframes: buildContinuousWalkwayKeyframes(parkLoop1, CONTINUOUS_MOTION_END_SEC),
     },
     {
       id: 'city-walker-park-2',
@@ -699,10 +585,10 @@ export function buildExpandedCityActors(): SceneActor[] {
       primaryColor: '#0F766E',
       accentColor: '#F59E0B',
       scale: 0.7,
-      speed: 2.6,
+      speed: 2.7,
       appearTime: 0,
       soundId: 'person_camera',
-      keyframes: buildWalkwayKeyframes(parkLoop2, 0, EXPANDED_CITY_DURATION_SEC),
+      keyframes: buildContinuousWalkwayKeyframes(parkLoop2, CONTINUOUS_MOTION_END_SEC),
     },
     {
       id: 'city-walker-market',
@@ -715,7 +601,7 @@ export function buildExpandedCityActors(): SceneActor[] {
       speed: 2.7,
       appearTime: 0,
       soundId: 'person_service',
-      keyframes: buildWalkwayKeyframes(marketSidewalk, 0, EXPANDED_CITY_DURATION_SEC),
+      keyframes: buildContinuousWalkwayKeyframes(marketSidewalk, CONTINUOUS_MOTION_END_SEC),
     },
     {
       id: 'city-walker-towers',
@@ -728,7 +614,7 @@ export function buildExpandedCityActors(): SceneActor[] {
       speed: 2.7,
       appearTime: 0,
       soundId: 'person_footsteps',
-      keyframes: buildWalkwayKeyframes(towersSidewalk, 0, EXPANDED_CITY_DURATION_SEC),
+      keyframes: buildContinuousWalkwayKeyframes(towersSidewalk, CONTINUOUS_MOTION_END_SEC),
     },
     {
       id: 'city-walker-courtyard',
@@ -741,27 +627,27 @@ export function buildExpandedCityActors(): SceneActor[] {
       speed: 2.7,
       appearTime: 0,
       soundId: 'person_footsteps',
-      keyframes: buildWalkwayKeyframes(courtyardSidewalk, 0, EXPANDED_CITY_DURATION_SEC),
+      keyframes: buildContinuousWalkwayKeyframes(courtyardSidewalk, CONTINUOUS_MOTION_END_SEC),
     },
     {
       id: 'city-walker-cultural',
       kind: 'person',
       modelId: 'biker',
-      name: 'دليـل الحي الثقافي',
+      name: 'دليل الحي الثقافي',
       primaryColor: '#0284C7',
       accentColor: '#BAE6FD',
       scale: 0.68,
       speed: 2.7,
       appearTime: 0,
       soundId: 'person_service',
-      keyframes: buildWalkwayKeyframes(culturalSidewalk, 0, EXPANDED_CITY_DURATION_SEC),
+      keyframes: buildContinuousWalkwayKeyframes(culturalSidewalk, CONTINUOUS_MOTION_END_SEC),
     },
   ];
 
   return [...vehicles, ...people];
 }
 
-/** Builds the 6 synchronized 20-second Act Clips (`120.0s` total) for the Expanded City */
+/** Builds the 6 synchronized 10-second Act Clips (`60.0s` = `01:00` total) for the Expanded City */
 export function buildExpandedCityClips(prefix = 'city-act'): VideoClip[] {
   const actNames = [
     'الفصل ١ · شروق المدينة وبوابة الجادات',
@@ -769,7 +655,7 @@ export function buildExpandedCityClips(prefix = 'city-act'): VideoClip[] {
     'الفصل ٣ · الحديقة المركزية وممشى المشاة',
     'الفصل ٤ · الحي المالي والأبراج الحديثة',
     'الفصل ٥ · حي المحطة والحي السكني',
-    'الفصل ٦ · البانوراما المتكاملة (02:00)',
+    'الفصل ٦ · البانوراما المتكاملة (01:00)',
   ];
 
   return actNames.map((name, idx) => ({
@@ -777,27 +663,27 @@ export function buildExpandedCityClips(prefix = 'city-act'): VideoClip[] {
     type: 'image',
     name,
     sourceStart: 0,
-    duration: 20,
+    duration: 10,
     maxDuration: 180,
     speed: 1,
     volume: 100,
     srcUrl: '/scenes/expanded-city.jpg',
     thumbnails: ['/scenes/expanded-city.jpg', '/scenes/expanded-city.jpg', '/scenes/expanded-city.jpg'],
     transform: { ...DEFAULT_CLIP_TRANSFORM },
-    transitionOut: idx < actNames.length - 1 ? { id: 'dissolve', duration: 0.8 } : { id: 'none', duration: 0.6 },
+    transitionOut: idx < actNames.length - 1 ? { id: 'dissolve', duration: 0.7 } : { id: 'none', duration: 0.6 },
     animation: { ...DEFAULT_CLIP_ANIMATION },
   }));
 }
 
-/** Builds 6 Arabic chapter titles synced cleanly to each 20-second Act */
+/** Builds 6 Arabic chapter titles synced cleanly across each 10-second Act (`00:00 → 01:00`) */
 export function buildExpandedCityTextItems(prefix = 'city-title'): TextItem[] {
   const titles: Array<{ text: string; startTime: number; duration: number; y: number }> = [
-    { text: 'المدينة الواسعة · حركة مرورية ومشاة منظّمة (02:00)', startTime: 0.8, duration: 7.5, y: 88 },
-    { text: 'الفصل ٢ · انسيابية الدوار المركزي بلا تصادم', startTime: 21.0, duration: 7.0, y: 88 },
-    { text: 'الفصل ٣ · الحديقة المركزية وممرات المشاة الهادئة', startTime: 41.0, duration: 7.0, y: 88 },
-    { text: 'الفصل ٤ · الحي المالي والأبراج الحديثة', startTime: 61.0, duration: 7.0, y: 88 },
-    { text: 'الفصل ٥ · حي المحطة والسوق والحي السكني', startTime: 81.0, duration: 7.0, y: 88 },
-    { text: 'بانوراما المدينة المتكاملة · 10 مركبات و6 مشاة بتناغم كامل', startTime: 101.0, duration: 15.0, y: 88 },
+    { text: 'المدينة الواسعة · حركة متواصلة بلا توقف (01:00)', startTime: 0.4, duration: 6.5, y: 88 },
+    { text: 'الفصل ٢ · انسيابية الدوار المركزي بلا تصادم', startTime: 10.6, duration: 6.5, y: 88 },
+    { text: 'الفصل ٣ · الحديقة المركزية وممرات المشاة الحيوية', startTime: 20.6, duration: 6.5, y: 88 },
+    { text: 'الفصل ٤ · الحي المالي والأبراج الحديثة', startTime: 30.6, duration: 6.5, y: 88 },
+    { text: 'الفصل ٥ · حي المحطة والسوق والحي السكني', startTime: 40.6, duration: 6.5, y: 88 },
+    { text: 'بانوراما المدينة المتكاملة · 10 مركبات و6 مشاة في حركة مستمرة', startTime: 50.6, duration: 8.8, y: 88 },
   ];
 
   return titles.map((item, idx) => ({
@@ -815,37 +701,25 @@ export function buildExpandedCityTextItems(prefix = 'city-title'): TextItem[] {
   }));
 }
 
-/** Builds a seamless 2-minute (`0..120s`) musical underscore with smooth mid-point crossfade & closing fade-out */
+/** Builds a continuous 1-minute (`00:00 → 01:00`) musical underscore with smooth fade-in & closing fade-out */
 export function buildExpandedCityAudioClips(prefix = 'city-bgm'): AudioClip[] {
   return [
     {
-      id: `${prefix}-part1`,
-      name: 'صباح المدينة الهادئ (00:00 → 01:00)',
+      id: `${prefix}-full`,
+      name: 'نبض المدينة السينمائي المتواصل (00:00 → 01:00)',
       startTime: 0,
-      duration: 60,
-      volume: 42,
-      fadeIn: 1.5,
-      fadeOut: 2.0,
-      sourceType: 'synth',
-      synthPreset: 'ambient',
-      waveform: buildCalmWaveform(48, 0),
-    },
-    {
-      id: `${prefix}-part2`,
-      name: 'نبض المدينة السينمائي (01:00 → 02:00)',
-      startTime: 60,
-      duration: 60,
+      duration: EXPANDED_CITY_DURATION_SEC,
       volume: 44,
-      fadeIn: 2.0,
-      fadeOut: 3.0,
+      fadeIn: 1.2,
+      fadeOut: 2.2,
       sourceType: 'synth',
       synthPreset: 'cinematic',
-      waveform: buildCalmWaveform(48, 17),
+      waveform: buildCalmWaveform(48, 7),
     },
   ];
 }
 
-/** Constructs a ready-to-play 2-Minute (`120.0s`) Wide-City `ProjectState` */
+/** Constructs a ready-to-play 1-Minute (`60.0s`) Zero-Stop Wide-City `ProjectState` */
 export function createExpandedCityProjectState(): ProjectState {
   return {
     clips: buildExpandedCityClips(),
@@ -856,7 +730,7 @@ export function createExpandedCityProjectState(): ProjectState {
     sceneActors: buildExpandedCityActors(),
     studioConfig: { ...EXPANDED_CITY_STUDIO_CONFIG },
     mutedMain: false,
-    coverTime: 12,
+    coverTime: 8,
     aspectRatio: '4:3',
     background: { mode: 'color', value: '#111622', blurAmount: 0 },
     filter: { id: 'original', intensity: 100 },

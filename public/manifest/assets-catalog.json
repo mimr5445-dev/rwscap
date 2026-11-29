@@ -78,7 +78,7 @@
       "format": "JPEG",
       "dimensions": { "width": 1440, "height": 1080, "aspectRatio": "4:3" },
       "fileSizeBytes": 396395,
-      "suitableFor": "سيناريو المدينة الواسعة لمدة دقيقتين (120 ثانية / 6 فصول) بحركة منظمة لـ 10 سيارات و6 مشاة وجولة كاميرا بانورامية",
+      "suitableFor": "سيناريو المدينة الواسعة لمدة دقيقة واحدة (60 ثانية / 6 فصول) بحركة متواصلة بلا توقف لـ 10 سيارات و6 مشاة وجولة كاميرا بانورامية",
       "notSuitableFor": "المشاهد العمودية الضيقة بدون تكييف أبعاد",
       "license": "Deterministic architectural vector scene generated in-workspace"
     },

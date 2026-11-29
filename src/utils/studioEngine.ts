@@ -341,7 +341,7 @@ export const STUDIO_CAMERA_PRESETS: Array<{
   badge: string;
 }> = [
   { id: 'static', label: 'كاميرا ثابتة', badge: 'تحرير' },
-  { id: 'city-tour', label: 'جولة المدينة (02:00)', badge: '6 فصول' },
+  { id: 'city-tour', label: 'جولة المدينة (01:00)', badge: '6 فصول' },
   { id: 'follow', label: 'تتبع العنصر', badge: 'GSAP' },
   { id: 'hero-reveal', label: 'افتتاحية سينمائية', badge: 'إطلاق' },
   { id: 'orbit', label: 'دوران 360°', badge: '3D' },
@@ -413,11 +413,11 @@ export interface AutoDirectorScenario {
 export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
   {
     id: 'expanded-city-2min',
-    title: 'المدينة الواسعة المنظّمة (02:00)',
-    subtitle: '10 سيارات على 6 جادات ودوار مركزي + 6 مشاة لمدة دقيقتين (6 فصول)',
-    badge: '02:00',
+    title: 'المدينة الواسعة المنظّمة (01:00 بلا توقف)',
+    subtitle: '10 سيارات على 6 جادات ودوار + 6 مشاة بحركة متواصلة دقيقة كاملة بدون أي وقوف',
+    badge: '01:00',
     targetSceneId: 'expanded-city',
-    durationSec: 120,
+    durationSec: 60,
     build: () => ({
       studioConfig: { ...EXPANDED_CITY_STUDIO_CONFIG },
       actors: buildExpandedCityActors(),
