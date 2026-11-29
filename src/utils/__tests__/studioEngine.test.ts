@@ -121,8 +121,8 @@ describe('Next-Gen Studio Engine (GSAP + Three.js Config + Anatomy Reveal)', () 
     expect(settledEnd).toBe(0);
   });
 
-  it('builds all 4 Auto Director scenarios with valid 3D studio configs and timed actors', () => {
-    expect(AUTO_DIRECTOR_SCENARIOS.length).toBe(4);
+  it('builds all 5 Auto Director scenarios with valid 3D studio configs and timed actors', () => {
+    expect(AUTO_DIRECTOR_SCENARIOS.length).toBe(5);
     for (const sc of AUTO_DIRECTOR_SCENARIOS) {
       const built = sc.build();
       expect(built.studioConfig.engine).toBe('3d');

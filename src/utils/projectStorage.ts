@@ -205,7 +205,15 @@ export function deserializeProjectJson(raw: string): {
     : [];
 
   const ALLOWED_ENGINES = new Set(['3d', '2d']);
-  const ALLOWED_CAMERAS = new Set(['static', 'follow', 'hero-reveal', 'orbit', 'dolly-push', 'drone']);
+  const ALLOWED_CAMERAS = new Set([
+    'static',
+    'follow',
+    'hero-reveal',
+    'orbit',
+    'dolly-push',
+    'drone',
+    'city-tour',
+  ]);
   const ALLOWED_LIGHTING = new Set(['noon', 'sunset', 'night']);
   const ALLOWED_STYLES = new Set([
     'clean', 'isometric-3d', 'blueprint', 'cyber-hud', 'synthwave', 'cinema-35mm', 'cel-boil',

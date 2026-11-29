@@ -187,6 +187,32 @@ function getSmartCampusRoadBY(x: number): number {
 export const CONVOY_LANE_INTERCEPTS = [28, 46, 64, 82, 100];
 export const CONVOY_ROAD_SLOPE = -0.46;
 
+/**
+ * Expanded Wide City (`expanded-city.jpg`, 1440×1080, 4:3):
+ * Exact 3×3 isometric metropolis grid with 6 interconnected boulevards (`slope = ±2/3`)
+ * plus a central monument roundabout at `(50, 50)`.
+ */
+export const EXPANDED_CITY_SLOPE = 2 / 3;
+export const EXPANDED_CITY_ROADS: ReadonlyArray<{
+  id: 'A1' | 'A2' | 'A3' | 'B1' | 'B2' | 'B3';
+  slope: number;
+  intercept: number;
+  minX: number;
+  maxX: number;
+  name: string;
+}> = [
+  { id: 'A1', slope: EXPANDED_CITY_SLOPE, intercept: 50 / 3, minX: 3, maxX: 97, name: 'الجادة الرئيسية الكبرى' },
+  { id: 'A2', slope: EXPANDED_CITY_SLOPE, intercept: -22 / 3, minX: 14, maxX: 97, name: 'جادة الأبراج الشمالية' },
+  { id: 'A3', slope: EXPANDED_CITY_SLOPE, intercept: 122 / 3, minX: 3, maxX: 86, name: 'جادة الحديقة الجنوبية' },
+  { id: 'B1', slope: -EXPANDED_CITY_SLOPE, intercept: 250 / 3, minX: 3, maxX: 97, name: 'جادة الشرق والغرب المركزية' },
+  { id: 'B2', slope: -EXPANDED_CITY_SLOPE, intercept: 178 / 3, minX: 3, maxX: 86, name: 'جادة المحطة والسوق' },
+  { id: 'B3', slope: -EXPANDED_CITY_SLOPE, intercept: 322 / 3, minX: 14, maxX: 97, name: 'جادة الحي المالي' },
+];
+
+export function getExpandedCityRoundaboutNormRadius(x: number, y: number): number {
+  return Math.hypot((x - 50) / 6.94, (y - 50) / 4.63);
+}
+
 function projectToLineSegmentX(
   x: number,
   y: number,
@@ -238,6 +264,19 @@ export function isPointOnDrivableRoad(
     if (x < 4 || x > 96 || y < 6 || y > 94) return false;
     return CONVOY_LANE_INTERCEPTS.some(
       (b) => Math.abs(y - (b + CONVOY_ROAD_SLOPE * x)) <= 3.6,
+    );
+  }
+
+  if (sceneId === 'expanded-city') {
+    if (x < 2.5 || x > 97.5 || y < 3 || y > 97) return false;
+    // Never enter the raised central fountain monument island at (50, 50)
+    const rRb = getExpandedCityRoundaboutNormRadius(x, y);
+    if (rRb < 0.48) return false;
+    // Smoothly drivable around the central roundabout asphalt ring
+    if (rRb <= 1.03) return true;
+    // Or strictly inside any of the 6 calibrated boulevards
+    return EXPANDED_CITY_ROADS.some(
+      (rd) => x >= rd.minX && x <= rd.maxX && Math.abs(y - (rd.intercept + rd.slope * x)) <= 2.45,
     );
   }
 
@@ -372,6 +411,45 @@ export function constrainVehicleToRoad(
     };
   }
 
+  if (sceneId === 'expanded-city') {
+    const x = clamp(rawX, 4, 96);
+    const y = clamp(rawY, 5, 95);
+    const rRb = getExpandedCityRoundaboutNormRadius(x, y);
+    // If inside central monument island, push smoothly out onto the roundabout asphalt ring
+    if (rRb < 0.48) {
+      const ang = Math.atan2((y - 50) / 4.63, (x - 50) / 6.94);
+      const rx = Number((50 + Math.cos(ang) * 5.0).toFixed(2));
+      const ry = Number((50 + Math.sin(ang) * 3.33).toFixed(2));
+      return { x: rx, y: ry, clamped: true, zone: 'station-apron' };
+    }
+    if (isPointOnDrivableRoad(x, y, 'expanded-city')) {
+      return {
+        x: Number(x.toFixed(2)),
+        y: Number(y.toFixed(2)),
+        clamped: false,
+        zone: rRb <= 1.03 ? 'station-apron' : preferredDirection === 'nw' ? 'highway-nw' : 'highway-se',
+      };
+    }
+    // Project to the nearest of the 6 boulevards and place cleanly in directional lane
+    let bestPt: Point2D = { x: 50, y: 53.3 };
+    let bestDist = Infinity;
+    let bestZone: RoadZoneId = preferredDirection === 'nw' ? 'highway-nw' : 'highway-se';
+    for (const rd of EXPANDED_CITY_ROADS) {
+      const cand = projectToLineSegmentX(x, y, rd.slope, rd.intercept, rd.minX + 1, rd.maxX - 1);
+      const laneShift = preferredDirection === 'nw' ? -0.95 : 0.95;
+      const shiftedY = clamp(cand.y + laneShift, 5, 95);
+      // Skip points landing inside the central monument island
+      if (getExpandedCityRoundaboutNormRadius(cand.x, shiftedY) < 0.48) continue;
+      const d = Math.hypot(x - cand.x, y - shiftedY);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPt = { x: Number(cand.x.toFixed(2)), y: Number(shiftedY.toFixed(2)) };
+        bestZone = rd.slope > 0 ? 'highway-se' : 'highway-nw';
+      }
+    }
+    return { x: bestPt.x, y: bestPt.y, clamped: true, zone: bestZone };
+  }
+
   // Default: Desert Station (`desert-station.jpg`)
   const x = clamp(rawX, 5, 95);
   const y = clamp(rawY, 36, 95);
@@ -481,6 +559,27 @@ export function constrainPersonToWalkway(
   y: number;
   clamped: boolean;
 } {
+  if (sceneId === 'expanded-city') {
+    let x = clamp(rawX, 6, 94);
+    let y = clamp(rawY, 8, 92);
+    let clamped = false;
+    // Keep pedestrians out of the Central Park water fountain basin at (50, 38)
+    const rParkPool = Math.hypot((x - 50) / 2.2, (y - 38) / 1.45);
+    if (rParkPool < 1) {
+      const ang = Math.atan2((y - 38) / 1.45, (x - 50) / 2.2);
+      x = 50 + Math.cos(ang) * 2.6;
+      y = 38 + Math.sin(ang) * 1.75;
+      clamped = true;
+    }
+    // Keep pedestrians out of the Central Roundabout fountain & live traffic ring (50, 50)
+    if (getExpandedCityRoundaboutNormRadius(x, y) < 1.05) {
+      x = 50;
+      y = 43.2; // Safe South Central Park plaza terrace!
+      clamped = true;
+    }
+    return { x: Number(clamp(x, 6, 94).toFixed(2)), y: Number(clamp(y, 8, 92).toFixed(2)), clamped };
+  }
+
   if (sceneId !== 'desert-station') {
     const x = clamp(rawX, 6, 94);
     const y = clamp(rawY, 10, 94);
@@ -707,6 +806,15 @@ export function describeRoadZone(
   }
   if (sceneId === 'smart-campus-3d') return 'جادة المجمّع الذكي 3D';
   if (sceneId === 'highway-convoy') return 'مسار موكب الطريق السريع';
+  if (sceneId === 'expanded-city') {
+    if (getExpandedCityRoundaboutNormRadius(x, y) <= 1.05) return 'الدوار المركزي والنصب الحضري';
+    if (Math.hypot((x - 50) / 10, (y - 38) / 7) <= 1) return 'الحديقة المركزية وممشى المشاة';
+    if (Math.hypot((x - 68) / 10, (y - 50) / 7) <= 1) return 'الحي المالي والأبراج الحديثة';
+    if (Math.hypot((x - 32) / 10, (y - 50) / 7) <= 1) return 'حي المحطة والسوق القديم';
+    if (Math.hypot((x - 50) / 10, (y - 62) / 7) <= 1) return 'الحي السكني والساحات';
+    if (kind === 'person') return 'رصيف وممشى المدينة الواسعة';
+    return 'شبكة جادات المدينة الواسعة';
+  }
 
   if (x >= 31 && x <= 53 && y >= 49 && y <= 59) return 'ساحة مضخات الوقود';
   if (x >= 46 && x <= 68 && y >= 39 && y <= 53) return 'رصيف متجر المحطة';
@@ -757,9 +865,37 @@ export function getDefaultSpawnForScene(
         { x: 24, y: 76 },
         { x: 78, y: 24 },
       ],
+      'expanded-city': [
+        { x: 50, y: 38 },
+        { x: 68, y: 50 },
+        { x: 32, y: 50 },
+        { x: 50, y: 62 },
+      ],
     };
     const arr = propSpots[sceneId];
     return arr[index % arr.length];
+  }
+
+  if (sceneId === 'expanded-city') {
+    if (kind === 'car') {
+      const spots: Point2D[] = [
+        { x: 32, y: 38 },
+        { x: 68, y: 38 },
+        { x: 68, y: 62 },
+        { x: 32, y: 62 },
+        { x: 50, y: 26 },
+        { x: 50, y: 74 },
+      ];
+      return spots[index % spots.length];
+    }
+    const p: Point2D[] = [
+      { x: 46.5, y: 38.0 },
+      { x: 53.5, y: 38.0 },
+      { x: 32.0, y: 45.2 },
+      { x: 68.0, y: 54.8 },
+      { x: 50.0, y: 57.5 },
+    ];
+    return p[index % p.length];
   }
 
   if (sceneId === 'night-farm') {

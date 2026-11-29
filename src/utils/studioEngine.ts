@@ -15,6 +15,10 @@ import {
   recordActorKeyframe,
 } from './sceneActors';
 import { getHighwayCurbs } from './roadPhysics';
+import {
+  buildExpandedCityActors,
+  EXPANDED_CITY_STUDIO_CONFIG,
+} from './expandedCityScenario';
 import { clamp } from './time';
 
 export interface StudioCameraTransform {
@@ -243,6 +247,47 @@ export function evaluateStudioCameraAtTime(
       };
     }
 
+    case 'city-tour': {
+      // 6-Act GSAP-eased panoramic wide-city tour (00:00 -> 02:00):
+      // Smoothly visits Gateway -> Roundabout -> Central Park -> Financial Towers -> Market/Courtyard -> Full Panorama
+      const stops: Array<{ p: number; fx: number; fy: number; zoom: number; yaw: number; pitch: number }> = [
+        { p: 0.0, fx: 44, fy: 48, zoom: 1.04, yaw: -6, pitch: 4 },
+        { p: 0.17, fx: 50, fy: 50, zoom: 1.26, yaw: 0, pitch: 2 },
+        { p: 0.34, fx: 50, fy: 38, zoom: 1.32, yaw: 6, pitch: -2 },
+        { p: 0.52, fx: 64, fy: 50, zoom: 1.26, yaw: 10, pitch: 1 },
+        { p: 0.72, fx: 38, fy: 54, zoom: 1.24, yaw: -8, pitch: 2 },
+        { p: 0.86, fx: 50, fy: 58, zoom: 1.16, yaw: -3, pitch: 3 },
+        { p: 1.0, fx: 50, fy: 50, zoom: 1.0, yaw: 0, pitch: 0 },
+      ];
+      let s0 = stops[0];
+      let s1 = stops[stops.length - 1];
+      for (let i = 0; i < stops.length - 1; i++) {
+        if (normT >= stops[i].p && normT <= stops[i + 1].p) {
+          s0 = stops[i];
+          s1 = stops[i + 1];
+          break;
+        }
+      }
+      const span = Math.max(1e-4, s1.p - s0.p);
+      const u = evaluateGsapEase('power2.inOut', clamp((normT - s0.p) / span, 0, 1));
+      const fx = s0.fx + (s1.fx - s0.fx) * u;
+      const fy = s0.fy + (s1.fy - s0.fy) * u;
+      const zoom = s0.zoom + (s1.zoom - s0.zoom) * u;
+      const maxPan = ((zoom - 1) / (2 * zoom)) * 100 * 0.92;
+      const panX = clamp((50 - fx) * 0.82, -maxPan, maxPan);
+      const panY = clamp((50 - fy) * 0.82, -maxPan, maxPan);
+      return {
+        zoom,
+        panX,
+        panY,
+        tiltDeg: 0,
+        orbitYawDeg: s0.yaw + (s1.yaw - s0.yaw) * u,
+        orbitPitchDeg: s0.pitch + (s1.pitch - s0.pitch) * u,
+        focusX: Number(fx.toFixed(2)),
+        focusY: Number(fy.toFixed(2)),
+      };
+    }
+
     default:
       return identity;
   }
@@ -296,6 +341,7 @@ export const STUDIO_CAMERA_PRESETS: Array<{
   badge: string;
 }> = [
   { id: 'static', label: 'كاميرا ثابتة', badge: 'تحرير' },
+  { id: 'city-tour', label: 'جولة المدينة (02:00)', badge: '6 فصول' },
   { id: 'follow', label: 'تتبع العنصر', badge: 'GSAP' },
   { id: 'hero-reveal', label: 'افتتاحية سينمائية', badge: 'إطلاق' },
   { id: 'orbit', label: 'دوران 360°', badge: '3D' },
@@ -342,6 +388,7 @@ export const STUDIO_EASE_PRESETS: Array<{
 ];
 
 export type AutoDirectorScenarioId =
+  | 'expanded-city-2min'
   | 'desert-chase'
   | 'anatomy-showcase'
   | 'station-story'
@@ -352,6 +399,10 @@ export interface AutoDirectorScenario {
   title: string;
   subtitle: string;
   badge: string;
+  /** Optional target scene backdrop switched automatically when launching this scenario */
+  targetSceneId?: 'expanded-city' | 'desert-station';
+  /** Optional target duration in seconds (e.g. 120s for the 2-minute Expanded City) */
+  durationSec?: number;
   build: () => {
     studioConfig: StudioConfig;
     actors: SceneActor[];
@@ -360,6 +411,19 @@ export interface AutoDirectorScenario {
 }
 
 export const AUTO_DIRECTOR_SCENARIOS: AutoDirectorScenario[] = [
+  {
+    id: 'expanded-city-2min',
+    title: 'المدينة الواسعة المنظّمة (02:00)',
+    subtitle: '10 سيارات على 6 جادات ودوار مركزي + 6 مشاة لمدة دقيقتين (6 فصول)',
+    badge: '02:00',
+    targetSceneId: 'expanded-city',
+    durationSec: 120,
+    build: () => ({
+      studioConfig: { ...EXPANDED_CITY_STUDIO_CONFIG },
+      actors: buildExpandedCityActors(),
+      filterId: 'original',
+    }),
+  },
   {
     id: 'desert-chase',
     title: 'حركة الطريق الصحراوي (مسارين)',

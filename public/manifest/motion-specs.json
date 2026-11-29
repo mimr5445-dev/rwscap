@@ -38,6 +38,18 @@
       "audioTrigger": "pulse electronic beat + engine-pickup + engine-moto doppler pass",
       "keepFromReference": "Volumetric 3D headlight cones, radar HUD corner telemetry, restrained zoom framing",
       "changeForIdentity": "Keep vehicles strictly locked to road lanes with zero sideways orbit drift and zero AI-slop neon glow clutter"
+    },
+    {
+      "motionSpecId": "expanded-city-2min-metropolis-04",
+      "source": "public/scenes/expanded-city.jpg (1440×1080, 4:3 exact 3×3 isometric city grid)",
+      "targetElement": "10 Lane-Locked Vehicles + 6 Sidewalk/Park Pedestrians + 6-Act GSAP city-tour Camera",
+      "startPoint": { "x": 50, "y": 25.28 },
+      "endPoint": { "x": 50, "y": 50.0 },
+      "durationMs": 120000,
+      "easing": "Centripetal Catmull-Rom + C1 Monotone Hermite + 6-stop GSAP power2.inOut city-tour",
+      "audioTrigger": "ambient 0..60s crossfaded into cinematic 60..120s + capped 4-channel procedural actor audio",
+      "keepFromReference": "Editorial warm-sandstone/terracotta/sage architectural palette, crisp 2:1 isometric street grid, central roundabout fountain & park promenade",
+      "changeForIdentity": "Full 120-second synchronized multi-district choreography with 0 curb violations across 2,410 sampled poses"
     }
   ],
   "assetDictionary": [
@@ -100,6 +112,16 @@
       "approved_contexts": ["بناء الأحياء الليلية", "تأثيث جوانب الطرق", "تكوينات معمارية إيزومترية"],
       "forbidden_contexts": ["تغطية مسار الطريق السريع أو حجب رؤية المركبات الرئيسية"],
       "file_path": "/assets/props/house-dark.png"
+    },
+    {
+      "asset_id": "scene_expanded_city_metropolis_07",
+      "type": "scene_backdrop",
+      "tags": ["expanded-city", "metropolis", "isometric", "roundabout", "park", "2-minute"],
+      "mood": "editorial_urban_daylight",
+      "duration_seconds": 120.0,
+      "approved_contexts": ["سيناريو المدينة الواسعة لمدة دقيقتين", "حركة مرورية ومشاة منظمة", "جولات الكاميرا البانورامية عبر الأحياء"],
+      "forbidden_contexts": ["قصص الصحراء المنعزلة أو المشاهد العمودية الضيقة"],
+      "file_path": "/scenes/expanded-city.jpg"
     }
   ]
 }

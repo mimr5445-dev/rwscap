@@ -85,6 +85,18 @@ export const SCENE_CATALOG: SceneBackdropPreset[] = [
     recommendedPersonScale: 0.92,
     roadSummary: 'مسارات طريق سريع متوازية مائلة لنمط الموكب التكتيكي',
   },
+  {
+    id: 'expanded-city',
+    name: 'المدينة الواسعة المنظّمة (02:00)',
+    subtitle: '6 جادات مترابطة + دوار مركزي + 18 حيّاً وسيناريو دقيقتين (4:3)',
+    imageUrl: '/scenes/expanded-city.jpg',
+    aspectRatio: '4:3',
+    recommendedLighting: 'noon',
+    recommendedFilmStyle: 'isometric-3d',
+    recommendedVehicleScale: 0.56,
+    recommendedPersonScale: 0.68,
+    roadSummary: 'شبكة 3×3 إيزومترية بـ 6 جادات رئيسية + دوار مركزي + أرصفة وحديقة مشاة لسير منظم طوال دقيقتين',
+  },
 ];
 
 export function getScenePreset(id: SceneBackdropId): SceneBackdropPreset {
@@ -93,6 +105,7 @@ export function getScenePreset(id: SceneBackdropId): SceneBackdropPreset {
 
 export function detectSceneBackdropId(srcUrl?: string): SceneBackdropId {
   if (!srcUrl) return 'desert-station';
+  if (srcUrl.includes('expanded-city')) return 'expanded-city';
   if (srcUrl.includes('night-farm')) return 'night-farm';
   if (srcUrl.includes('country-chapel')) return 'country-chapel';
   if (srcUrl.includes('smart-campus-3d')) return 'smart-campus-3d';

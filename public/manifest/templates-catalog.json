@@ -4,6 +4,22 @@
   "implementationModule": "src/utils/productionManifest.ts",
   "templates": [
     {
+      "id": "expanded-city-2min",
+      "isReferenceScene": true,
+      "name": "المدينة الواسعة المنظّمة (سيناريو دقيقتين · 6 فصول)",
+      "purpose": "إنتاج متكامل لمدة دقيقتين (120 ثانية) لمدينة واسعة من 18 حيّاً و6 جادات ودوار مركزي وحديقة مع حركة منظمة لـ 10 مركبات و6 مشاة وجولة كاميرا GSAP بانورامية",
+      "inputs": ["title", "lighting", "filmStyle", "cameraPreset", "motionEase"],
+      "defaultDurationSec": 120,
+      "motionRules": {
+        "cameraPreset": "city-tour",
+        "motionEase": "power2.inOut",
+        "transitionOut": { "id": "dissolve", "duration": 0.8 },
+        "audioSync": "ambient 0..60s + cinematic 60..120s with smooth crossfade & 3s closing fadeOut"
+      },
+      "outputs": "Complete 120s ProjectState slice (6×20s clips + dissolve transitions + 10 lane-locked vehicles + 6 park/sidewalk pedestrians + 6 Arabic act titles + 2-minute synchronized music)",
+      "qualityGate": "Must pass runVideoDirectorAudit with 0 Critical/High issues and 100% road containment across all 120s"
+    },
+    {
       "id": "desert-station-reference",
       "isReferenceScene": true,
       "name": "المشهد المرجعي — قصة محطة الصحراء المتكاملة",

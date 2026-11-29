@@ -35,6 +35,7 @@ import {
   getNightFarmRoadCenterY,
 } from './utils/roadPhysics';
 import { detectSceneBackdropId, getScenePreset } from './utils/sceneCatalog';
+import { createExpandedCityProjectState } from './utils/expandedCityScenario';
 import {
   extractVideoMetadataAndThumbs,
   generateDemoThumbnails,
@@ -111,7 +112,7 @@ function createDesertStationClip(id = 'clip-desert-station'): VideoClip {
     name: 'محطة الصحراء التفاعلية',
     sourceStart: 0,
     duration: 12,
-    maxDuration: 60,
+    maxDuration: 180,
     speed: 1,
     volume: 0,
     srcUrl: DESERT_STATION_SCENE_URL,
@@ -727,6 +728,23 @@ export default function App() {
 
   const handleSelectSceneBackdrop = useCallback(
     (sceneId: SceneBackdropId) => {
+      if (sceneId === 'expanded-city') {
+        const cityProject = createExpandedCityProjectState();
+        previewUntilRef.current = null;
+        setIsRecordingMotion(false);
+        setIsPlaying(false);
+        setCurrentTime(0);
+        commit((prev) => ({
+          ...prev,
+          ...cityProject,
+        }));
+        setSelectedClipId(null);
+        setSelectedLayerId(null);
+        setSelectedActorId(cityProject.sceneActors?.[0]?.id ?? null);
+        showToast('تم تفعيل المدينة الواسعة المنظّمة (02:00) · 10 مركبات و6 مشاة');
+        return;
+      }
+
       const preset = getScenePreset(sceneId);
       previewUntilRef.current = null;
       setIsPlaying(false);
@@ -738,7 +756,7 @@ export default function App() {
         name: preset.name,
         sourceStart: 0,
         duration: 12,
-        maxDuration: 60,
+        maxDuration: 180,
         speed: 1,
         volume: 0,
         srcUrl: preset.imageUrl,
@@ -914,7 +932,7 @@ export default function App() {
         name: file.name.replace(/\.[^.]+$/, ''),
         sourceStart: 0,
         duration: Math.max(12, totalDuration),
-        maxDuration: 60,
+        maxDuration: 180,
         speed: 1,
         volume: 0,
         srcUrl: url,
@@ -1102,7 +1120,7 @@ export default function App() {
           name: file.name.replace(/\.[^.]+$/, ''),
           sourceStart: 0,
           duration: 6,
-          maxDuration: 60,
+          maxDuration: 180,
           speed: 1,
           volume: 0,
           srcUrl: url,
@@ -1265,6 +1283,23 @@ export default function App() {
     (scenarioId: AutoDirectorScenarioId) => {
       const scenario = AUTO_DIRECTOR_SCENARIOS.find((s) => s.id === scenarioId);
       if (!scenario) return;
+      if (scenarioId === 'expanded-city-2min') {
+        const cityProject = createExpandedCityProjectState();
+        previewUntilRef.current = null;
+        setIsRecordingMotion(false);
+        commit((prev) => ({
+          ...prev,
+          ...cityProject,
+        }));
+        setSelectedClipId(null);
+        setSelectedLayerId(null);
+        setSelectedActorId(cityProject.sceneActors?.[0]?.id ?? null);
+        setCurrentTime(0);
+        setActiveTool(null);
+        setIsPlaying(true);
+        showToast('تم تشغيل سيناريو المدينة الواسعة المنظّمة (02:00) · 6 فصول');
+        return;
+      }
       const built = scenario.build();
       previewUntilRef.current = null;
       setIsRecordingMotion(false);
