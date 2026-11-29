@@ -87,15 +87,15 @@ export const SCENE_CATALOG: SceneBackdropPreset[] = [
   },
   {
     id: 'expanded-city',
-    name: 'المدينة الواسعة المنظّمة (02:00)',
-    subtitle: '6 جادات مترابطة + دوار مركزي + 18 حيّاً وسيناريو دقيقتين (4:3)',
+    name: 'المدينة الواسعة المنظّمة (01:00)',
+    subtitle: '6 جادات + دوار مركزي + 18 حيّاً بحركة متواصلة دقيقة كاملة بلا توقف (4:3)',
     imageUrl: '/scenes/expanded-city.jpg',
     aspectRatio: '4:3',
     recommendedLighting: 'noon',
     recommendedFilmStyle: 'isometric-3d',
     recommendedVehicleScale: 0.56,
     recommendedPersonScale: 0.68,
-    roadSummary: 'شبكة 3×3 إيزومترية بـ 6 جادات رئيسية + دوار مركزي + أرصفة وحديقة مشاة لسير منظم طوال دقيقتين',
+    roadSummary: 'شبكة 3×3 إيزومترية بـ 6 جادات رئيسية + دوار مركزي + أرصفة وحديقة مشاة لسير متواصل بلا توقف لمدة دقيقة',
   },
 ];
 

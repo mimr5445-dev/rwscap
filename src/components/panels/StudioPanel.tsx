@@ -1308,7 +1308,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
         {/* TAB 5: SCENE BACKDROPS GALLERY (6 CURATED SCENES) + ACTIVE ACTORS & ACTION LOG */}
         {tab === 'scene' && (
           <div className="space-y-3">
-            {/* Featured 1-Click 2-Minute Expanded Wide City Launch Card */}
+            {/* Featured 1-Click 1-Minute Zero-Stop Expanded Wide City Launch Card */}
             <div
               data-gsap-card
               className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-gradient-to-l from-[#12333B] via-[#172830] to-[#1D2228] border border-[#00CAE0]/40"
@@ -1316,14 +1316,14 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
               <div className="min-w-0 space-y-0.5 text-right">
                 <div className="flex items-center gap-1.5">
                   <span className="px-1.5 py-0.5 rounded bg-[#00CAE0]/20 text-[#5BE7F6] text-[9px] font-bold tabular-nums">
-                    02:00 · 6 فصول
+                    01:00 · بلا توقف
                   </span>
                   <span className="text-[11.5px] font-bold text-white truncate">
-                    المدينة الواسعة المنظّمة (10 سيارات + 6 مشاة)
+                    المدينة الواسعة (10 سيارات + 6 مشاة بحركة مستمرة)
                   </span>
                 </div>
                 <p className="text-[10px] text-[#A8C4CC] leading-snug">
-                  6 جادات مترابطة + دوار مركزي + حديقة وممشى مشاة + جولة كاميرا GSAP كاملة لدقيقتين
+                  دقيقة كاملة بحركة منظّمة متواصلة على 6 جادات ودوار وحديقة بدون أي مشاهد واقفة
                 </p>
               </div>
               <button
@@ -1331,7 +1331,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                 onClick={() => onApplyAutoDirector('expanded-city-2min')}
                 className="shrink-0 px-3 py-2 rounded-lg bg-[#00CAE0] hover:bg-[#19D4E8] text-[#08171B] text-[11px] font-bold transition cursor-pointer"
               >
-                تشغيل 02:00 ▶
+                تشغيل 01:00 ▶
               </button>
             </div>
 

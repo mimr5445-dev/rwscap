@@ -741,7 +741,7 @@ export default function App() {
         setSelectedClipId(null);
         setSelectedLayerId(null);
         setSelectedActorId(cityProject.sceneActors?.[0]?.id ?? null);
-        showToast('تم تفعيل المدينة الواسعة المنظّمة (02:00) · 10 مركبات و6 مشاة');
+        showToast('تم تفعيل المدينة الواسعة (01:00) · حركة متواصلة بدون أي توقف');
         return;
       }
 
@@ -1297,7 +1297,7 @@ export default function App() {
         setCurrentTime(0);
         setActiveTool(null);
         setIsPlaying(true);
-        showToast('تم تشغيل سيناريو المدينة الواسعة المنظّمة (02:00) · 6 فصول');
+        showToast('تم تشغيل المدينة الواسعة (01:00) · حركة مستمرة بلا أي وقوف');
         return;
       }
       const built = scenario.build();

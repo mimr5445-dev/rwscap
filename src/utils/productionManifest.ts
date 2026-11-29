@@ -71,12 +71,12 @@ export const PRODUCTION_TEMPLATES: ProductionTemplateSpec[] = [
   {
     id: 'expanded-city-2min',
     isReferenceScene: true,
-    name: 'المدينة الواسعة المنظّمة (سيناريو دقيقتين)',
-    subtitle: '6 جادات + دوار مركزي + 10 سيارات + 6 مشاة + جولة كاميرا 6 فصول (02:00)',
-    badge: '02:00 ★',
+    name: 'المدينة الواسعة المنظّمة (دقيقة واحدة متواصلة)',
+    subtitle: '6 جادات + دوار + 10 سيارات + 6 مشاة بحركة مستمرة بلا أي توقف (01:00)',
+    badge: '01:00 ★',
     defaultInputs: {
-      title: 'المدينة الواسعة · حركة مرورية ومشاة منظّمة (02:00)',
-      subtitle: '10 مركبات و6 مشاة يتحركون بانسيابية طوال دقيقتين عبر 6 فصول',
+      title: 'المدينة الواسعة · حركة متواصلة بلا توقف (01:00)',
+      subtitle: '10 مركبات و6 مشاة يتحركون باستمرار طوال دقيقة كاملة بدون أي وقوف',
       duration: EXPANDED_CITY_DURATION_SEC,
       carModel: 'sedan',
       personModel: 'photographer',
@@ -908,15 +908,22 @@ export function buildStoryboardBeats(project: ProjectState): StoryboardBeat[] {
   const cameraPreset = cfg?.cameraPreset ?? 'static';
   const lighting = cfg?.lighting ?? 'noon';
 
+  const fmtMmSs = (sec: number) => {
+    const whole = Math.max(0, Math.round(sec));
+    const m = Math.floor(whole / 60);
+    const s = whole % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
   const specs: Array<{ idSuffix: string; phase: StoryboardBeat['phase']; label: string; time: number }> =
     totalDuration >= 60
       ? [
-          { idSuffix: 'act-1', phase: 'hook', label: 'الفصل ١ · الافتتاح وبوابة المدينة (00:00)', time: 1.5 },
-          { idSuffix: 'act-2', phase: 'build', label: 'الفصل ٢ · نبض الدوار المركزي (00:25)', time: Number((totalDuration * 0.21).toFixed(2)) },
-          { idSuffix: 'act-3', phase: 'build', label: 'الفصل ٣ · الحديقة المركزية والمشاة (00:46)', time: Number((totalDuration * 0.38).toFixed(2)) },
-          { idSuffix: 'act-4', phase: 'peak', label: 'الفصل ٤ · الحي المالي والأبراج (01:08)', time: Number((totalDuration * 0.56).toFixed(2)) },
-          { idSuffix: 'act-5', phase: 'peak', label: 'الفصل ٥ · حي المحطة والسوق والسكني (01:28)', time: Number((totalDuration * 0.74).toFixed(2)) },
-          { idSuffix: 'act-6', phase: 'outro', label: 'الفصل ٦ · البانوراما والإغلاق (01:52)', time: Number((totalDuration * 0.93).toFixed(2)) },
+          { idSuffix: 'act-1', phase: 'hook', label: `الفصل ١ · الافتتاح وبوابة المدينة (${fmtMmSs(1)})`, time: 1.0 },
+          { idSuffix: 'act-2', phase: 'build', label: `الفصل ٢ · نبض الدوار المركزي (${fmtMmSs(totalDuration * 0.21)})`, time: Number((totalDuration * 0.21).toFixed(2)) },
+          { idSuffix: 'act-3', phase: 'build', label: `الفصل ٣ · الحديقة المركزية والمشاة (${fmtMmSs(totalDuration * 0.38)})`, time: Number((totalDuration * 0.38).toFixed(2)) },
+          { idSuffix: 'act-4', phase: 'peak', label: `الفصل ٤ · الحي المالي والأبراج (${fmtMmSs(totalDuration * 0.56)})`, time: Number((totalDuration * 0.56).toFixed(2)) },
+          { idSuffix: 'act-5', phase: 'peak', label: `الفصل ٥ · حي المحطة والسوق والسكني (${fmtMmSs(totalDuration * 0.74)})`, time: Number((totalDuration * 0.74).toFixed(2)) },
+          { idSuffix: 'act-6', phase: 'outro', label: `الفصل ٦ · البانوراما والإغلاق (${fmtMmSs(totalDuration * 0.93)})`, time: Number((totalDuration * 0.93).toFixed(2)) },
         ]
       : [
           { idSuffix: 'hook', phase: 'hook', label: 'الخطاف البصري (0–2.5ث)', time: Math.min(0.6, totalDuration * 0.1) },
