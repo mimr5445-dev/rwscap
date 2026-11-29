@@ -19,6 +19,7 @@ import {
 import {
   createActorFromVault,
   DESERT_STATION_SCENE_URL,
+  evaluateActorAtTime,
   recordActorKeyframe,
 } from './sceneActors';
 import { getHighwayCurbs, isPointOnDrivableRoad } from './roadPhysics';
@@ -817,3 +818,191 @@ export function runVideoDirectorAudit(
     },
   };
 }
+
+// ============================================================================
+// AI Motion Master Architect — Storyboard Stills ("No Blind Renders") &
+// Continuous Iteration Feedback Loop (/learn-feedback)
+// ============================================================================
+
+export interface StoryboardBeat {
+  id: string;
+  phase: 'hook' | 'build' | 'peak' | 'outro';
+  label: string;
+  time: number;
+  activeActorsCount: number;
+  movingActorsCount: number;
+  activeTextCount: number;
+  hasAudioAtBeat: boolean;
+  cameraPreset: StudioCameraPresetId;
+  lighting: StudioLightingId;
+  note: string;
+}
+
+/**
+ * Generates a deterministic 4-beat Storyboard breakdown before full rendering
+ * (enforces `ai-motion-master-architect` Rule #2: No Blind Renders + 3-second Hook check).
+ */
+export function buildStoryboardBeats(project: ProjectState): StoryboardBeat[] {
+  const clips = project.clips || [];
+  const totalDuration = Math.max(
+    1,
+    clips.reduce((acc, c) => acc + c.duration / (c.speed || 1), 0),
+  );
+  const actors = project.sceneActors || [];
+  const texts = project.textItems || [];
+  const audios = project.audioClips || [];
+  const cfg = project.studioConfig;
+  const cameraPreset = cfg?.cameraPreset ?? 'static';
+  const lighting = cfg?.lighting ?? 'noon';
+
+  const specs: Array<{ phase: StoryboardBeat['phase']; label: string; time: number }> = [
+    { phase: 'hook', label: 'الخطاف البصري (0–2.5ث)', time: Math.min(0.6, totalDuration * 0.1) },
+    { phase: 'build', label: 'تطور الحركة والمسار', time: Number((totalDuration * 0.34).toFixed(2)) },
+    { phase: 'peak', label: 'الذروة والتفاعل', time: Number((totalDuration * 0.66).toFixed(2)) },
+    { phase: 'outro', label: 'الإغلاق والتلاشي', time: Number((totalDuration * 0.92).toFixed(2)) },
+  ];
+
+  return specs.map((spec) => {
+    let activeActorsCount = 0;
+    let movingActorsCount = 0;
+    for (const actor of actors) {
+      const pose = evaluateActorAtTime(actor, spec.time, cfg?.motionEase, project.aspectRatio);
+      if (pose.visible) {
+        activeActorsCount++;
+        if (pose.isMoving) movingActorsCount++;
+      }
+    }
+
+    const activeTextCount = texts.filter(
+      (t) => spec.time >= t.startTime && spec.time <= t.startTime + t.duration,
+    ).length;
+
+    const hasActorSound =
+      cfg?.actorSoundsEnabled !== false &&
+      actors.some((a) => (a.soundId && a.soundId !== 'silent') || Boolean(a.customSoundUrl));
+    const hasAudioAtBeat =
+      hasActorSound ||
+      audios.some((a) => spec.time >= a.startTime && spec.time <= a.startTime + a.duration);
+
+    let note = '';
+    if (spec.phase === 'hook') {
+      note =
+        movingActorsCount > 0 || activeTextCount > 0
+          ? `خطاف نشط (${movingActorsCount} حركة · ${activeTextCount} نص)`
+          : 'تنبيه: اللقطة الافتتاحية ساكنة — أضف حركة أو عنواناً خلال أول 2.5ث';
+    } else if (spec.phase === 'outro') {
+      note = `${activeActorsCount} عنصر ظاهر · تأكد من نعومة الإغلاق الصوتي`;
+    } else {
+      note = `${movingActorsCount} متحرك من ${activeActorsCount} · ${hasAudioAtBeat ? 'صوت متزامن' : 'بدون صوت'}`;
+    }
+
+    return {
+      id: `beat-${spec.phase}`,
+      phase: spec.phase,
+      label: spec.label,
+      time: Number(spec.time.toFixed(2)),
+      activeActorsCount,
+      movingActorsCount,
+      activeTextCount,
+      hasAudioAtBeat,
+      cameraPreset,
+      lighting,
+      note,
+    };
+  });
+}
+
+export interface LearnedManifestRule {
+  id: string;
+  date: string;
+  category: 'motion' | 'visual' | 'audio' | 'anti-slop';
+  rule: string;
+  builtIn?: boolean;
+}
+
+export const MANIFEST_RULES_STORAGE_KEY = 'rwscap-manifest-learned-rules-v1';
+
+export const DEFAULT_LEARNED_MANIFEST_RULES: LearnedManifestRule[] = [
+  {
+    id: 'rule-curb-physics',
+    date: '2026-11-27',
+    category: 'motion',
+    rule: 'منع صعود المركبات فوق الأرصفة أو ملامسة مضخات الوقود (الالتزام الدائم بمسارات الطريق).',
+    builtIn: true,
+  },
+  {
+    id: 'rule-catmull-tangent',
+    date: '2026-11-27',
+    category: 'motion',
+    rule: 'استخدام منحنيات Catmull-Rom + Hermite C1 وتوجيه مماسي دقيق 100% لمنع الانزلاق الجانبي وقفزات الزاوية.',
+    builtIn: true,
+  },
+  {
+    id: 'rule-world-sun-shadow',
+    date: '2026-11-27',
+    category: 'visual',
+    rule: 'فصل اتجاه ظل الشمس العالمي عن دوران السيارة ومنع التوهجات النمطية العشوائية (Anti-AI-Slop).',
+    builtIn: true,
+  },
+];
+
+export function loadLearnedManifestRules(): LearnedManifestRule[] {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return [...DEFAULT_LEARNED_MANIFEST_RULES];
+  }
+  try {
+    const raw = window.localStorage.getItem(MANIFEST_RULES_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_LEARNED_MANIFEST_RULES];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return [...DEFAULT_LEARNED_MANIFEST_RULES];
+    }
+    return parsed.filter(
+      (item): item is LearnedManifestRule =>
+        item &&
+        typeof item.id === 'string' &&
+        typeof item.rule === 'string' &&
+        item.rule.trim().length > 0,
+    );
+  } catch {
+    return [...DEFAULT_LEARNED_MANIFEST_RULES];
+  }
+}
+
+export function saveLearnedManifestRules(rules: LearnedManifestRule[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(MANIFEST_RULES_STORAGE_KEY, JSON.stringify(rules));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
+export function appendLearnedManifestRule(
+  current: LearnedManifestRule[],
+  ruleText: string,
+  category: LearnedManifestRule['category'] = 'anti-slop',
+): LearnedManifestRule[] {
+  const clean = ruleText.trim();
+  if (!clean) return current;
+  const entry: LearnedManifestRule = {
+    id: `rule-user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    date: new Date().toISOString().slice(0, 10),
+    category,
+    rule: clean,
+    builtIn: false,
+  };
+  const next = [entry, ...current];
+  saveLearnedManifestRules(next);
+  return next;
+}
+
+export function deleteLearnedManifestRule(
+  current: LearnedManifestRule[],
+  id: string,
+): LearnedManifestRule[] {
+  const next = current.filter((r) => r.id !== id);
+  saveLearnedManifestRules(next);
+  return next;
+}
+

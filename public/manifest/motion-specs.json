@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-11-27",
+  "architectSkill": ".agents/skills/ai-motion-master-architect/SKILL.md",
+  "referenceMotionSpecs": [
+    {
+      "motionSpecId": "desert-station-fuel-arc-01",
+      "source": "public/scenes/desert-station-clean.jpg (3:4 isometric desert highway calibration)",
+      "targetElement": "Classic Desert Sedan (3D/2D isometric vehicle)",
+      "startPoint": { "x": 8, "y": 51.62 },
+      "endPoint": { "x": 78, "y": 84.94 },
+      "durationMs": 12000,
+      "easing": "Centripetal Catmull-Rom (alpha=0.5) + Fritsch-Carlson Monotone C1 Hermite",
+      "audioTrigger": "engine-sedan synced to speedNorm (0.0s cruise -> 5.8s idle -> 7.6s accelerate)",
+      "keepFromReference": "32.7° highway slope, flat directional charcoal sun shadow, matte cream-beige architectural palette, smooth pull-off & brake-light deceleration",
+      "changeForIdentity": "Replace static painted sedan with interactive spline-steered 3D/2D actors and world-locked shadows"
+    },
+    {
+      "motionSpecId": "anatomy-explode-turntable-02",
+      "source": ".agents/skills/video-motion-repos/anatomy-reveal",
+      "targetElement": "Hero 3D Sports Coupe (chassis, body, sloped cabin, roof cap, wheels)",
+      "startPoint": { "x": 42, "y": 56.4 },
+      "endPoint": { "x": 45, "y": 57.6 },
+      "durationMs": 6500,
+      "easing": "gsap.parseEase('back.out(1.45)') + sine pulse explodeAmount",
+      "audioTrigger": "ambient synth swell synced with explode peak at 3.2s",
+      "keepFromReference": "Radial exploded parts spacing, blueprint technical grid overlay, smooth 360° orbit inspection",
+      "changeForIdentity": "Use RWSCap cyan #00CAE0 callouts and RTL Arabic technical annotations"
+    },
+    {
+      "motionSpecId": "cyber-night-dolly-push-03",
+      "source": ".agents/skills/video-motion-repos/video-shotcraft & mg-styles-15",
+      "targetElement": "Night Pickup + Patrol Moto + GSAP Camera Dolly",
+      "startPoint": { "x": 8, "y": 51.62 },
+      "endPoint": { "x": 80, "y": 85.89 },
+      "durationMs": 11400,
+      "easing": "gsap.parseEase('expo.inOut') camera push + C1 Hermite vehicle cruise",
+      "audioTrigger": "pulse electronic beat + engine-pickup + engine-moto doppler pass",
+      "keepFromReference": "Volumetric 3D headlight cones, radar HUD corner telemetry, restrained zoom framing",
+      "changeForIdentity": "Keep vehicles strictly locked to road lanes with zero sideways orbit drift and zero AI-slop neon glow clutter"
+    }
+  ],
+  "assetDictionary": [
+    {
+      "asset_id": "scene_desert_station_clean_01",
+      "type": "scene_backdrop",
+      "tags": ["desert", "gas-station", "isometric", "highway", "daylight"],
+      "mood": "warm_architectural_calm",
+      "duration_seconds": 12.0,
+      "approved_contexts": ["قصص الطرق الصحراوية", "شروحات حركة المركبات", "المشهد المرجعي الافتراضي"],
+      "forbidden_contexts": ["مشاهد الفضاء", "عروض تقنية ليلية داكنة بدون إضاءة ليلية"],
+      "file_path": "/scenes/desert-station-clean.jpg"
+    },
+    {
+      "asset_id": "scene_night_farm_iso_02",
+      "type": "scene_backdrop",
+      "tags": ["night", "farm", "rural", "isometric", "headlights"],
+      "mood": "cinematic_night_calm",
+      "duration_seconds": 12.0,
+      "approved_contexts": ["مشاهد القيادة الليلية", "قصص الريف الهادئة", "إبراز المصابيح الأمامية 3D"],
+      "forbidden_contexts": ["إعلانات صيفية نهارية مشمسة"],
+      "file_path": "/scenes/night-farm.jpg"
+    },
+    {
+      "asset_id": "scene_country_chapel_crossroads_03",
+      "type": "scene_backdrop",
+      "tags": ["crossroads", "countryside", "chapel", "isometric", "intersection"],
+      "mood": "editorial_rural_daylight",
+      "duration_seconds": 12.0,
+      "approved_contexts": ["مشاهد التقاطعات الأربعة", "قصص السفر الريفي", "تلاقي مركبتين في تقاطع"],
+      "forbidden_contexts": ["مطاردات سايبر مستقبلية"],
+      "file_path": "/scenes/country-chapel.jpg"
+    },
+    {
+      "asset_id": "scene_smart_campus_hud_04",
+      "type": "scene_backdrop",
+      "tags": ["campus", "smart-city", "3d", "architecture", "tech"],
+      "mood": "tech_corporate",
+      "duration_seconds": 12.0,
+      "approved_contexts": ["أفلام إطلاق المنتجات التقنية", "شروحات المدن الذكية", "عروض HUD المؤسسية"],
+      "forbidden_contexts": ["قصص ريفية تقليدية"],
+      "file_path": "/scenes/smart-campus-3d.jpg"
+    },
+    {
+      "asset_id": "scene_highway_convoy_tactical_05",
+      "type": "scene_backdrop",
+      "tags": ["highway", "convoy", "tactical", "multi-lane", "action"],
+      "mood": "high_stakes_tactical",
+      "duration_seconds": 12.0,
+      "approved_contexts": ["مشاهد المواكب الأمنية", "لقطات الطريق السريع متعددة المسارات", "السيناريوهات الدرامية"],
+      "forbidden_contexts": ["شروحات أطفال أو محتوى ترفيهي خفيف"],
+      "file_path": "/scenes/highway-convoy.jpg"
+    },
+    {
+      "asset_id": "props_dark_isometric_kit_06",
+      "type": "transparent_png_kit",
+      "tags": ["buildings", "street-lamp", "tree", "bench", "isometric", "dark"],
+      "mood": "minimal_dark_architectural",
+      "duration_seconds": 12.0,
+      "approved_contexts": ["بناء الأحياء الليلية", "تأثيث جوانب الطرق", "تكوينات معمارية إيزومترية"],
+      "forbidden_contexts": ["تغطية مسار الطريق السريع أو حجب رؤية المركبات الرئيسية"],
+      "file_path": "/assets/props/house-dark.png"
+    }
+  ]
+}

@@ -26,6 +26,11 @@ import {
 } from '../../utils/assetLibrary';
 import { audioEngine } from '../../utils/audioSynth';
 import {
+  appendLearnedManifestRule,
+  buildStoryboardBeats,
+  deleteLearnedManifestRule,
+  LearnedManifestRule,
+  loadLearnedManifestRules,
   PRODUCTION_TEMPLATES,
   ProductionTemplateId,
   runVideoDirectorAudit,
@@ -162,10 +167,16 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   const contentRef = useRef<HTMLDivElement>(null);
   const soundTimerRef = useRef<number | null>(null);
 
+  const [learnedRules, setLearnedRules] = useState<LearnedManifestRule[]>(() =>
+    loadLearnedManifestRules(),
+  );
+  const [newFeedbackRule, setNewFeedbackRule] = useState('');
+
   const cfg = studioConfig ?? DEFAULT_STUDIO_CONFIG;
   const activeSceneId = detectSceneBackdropId(project.clips[0]?.srcUrl);
   const selectedActor = actors.find((a) => a.id === selectedActorId) || null;
   const actionLog = useMemo(() => buildActionTimelineLog(actors), [actors]);
+  const storyboardBeats = useMemo(() => buildStoryboardBeats(project), [project]);
   const qaReport = useMemo(
     () => runVideoDirectorAudit(project, exportSettings),
     [project, exportSettings],
@@ -1195,6 +1206,101 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* AI Motion Master Architect — Storyboard Stills (No Blind Renders Rule #2) */}
+            <div data-gsap-card className="p-2.5 rounded-xl bg-[#202327] border border-white/5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] font-semibold text-[#EAEAEA]">
+                  لوحة Storyboard قبل الرندر (No Blind Renders)
+                </span>
+                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-[#00CAE0]/15 text-[#7DF3FF]">
+                  4 Beats
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {storyboardBeats.map((beat) => (
+                  <button
+                    key={beat.id}
+                    type="button"
+                    onClick={() => onJumpToTime(beat.time)}
+                    className="text-right p-2 rounded-lg bg-[#191B1F] hover:bg-[#24282E] border border-white/5 hover:border-[#00CAE0]/50 transition cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10.5px] font-semibold text-white truncate">
+                        {beat.label}
+                      </span>
+                      <span className="text-[9.5px] text-[#00CAE0] tabular-nums shrink-0" dir="ltr">
+                        {formatTimecode(beat.time)}
+                      </span>
+                    </div>
+                    <p className="text-[9.5px] text-[#9EB2B7] mt-0.5 line-clamp-2">{beat.note}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* AI Motion Master Architect — Continuous Iteration Feedback Loop (/learn-feedback) */}
+            <div data-gsap-card className="p-2.5 rounded-xl bg-[#202327] border border-white/5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] font-semibold text-[#EAEAEA]">
+                  سجل التعلم الدائم (/learn-feedback)
+                </span>
+                <a
+                  href="/manifest/video-manifest.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[9.5px] text-[#7DF3FF] hover:underline"
+                >
+                  video-manifest.md ↗
+                </a>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newFeedbackRule}
+                  onChange={(e) => setNewFeedbackRule(e.target.value)}
+                  placeholder="أضف قاعدة تصحيح دائمة (مثلاً: منع التوهج خلف النص)..."
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#191B1E] border border-white/10 text-[11px] text-white placeholder-[#777] focus:outline-none focus:border-[#00CAE0]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newFeedbackRule.trim()) return;
+                    setLearnedRules((cur) =>
+                      appendLearnedManifestRule(cur, newFeedbackRule, 'anti-slop'),
+                    );
+                    setNewFeedbackRule('');
+                  }}
+                  className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#00CAE0] text-[#0B181C] text-[10.5px] font-bold hover:brightness-110 cursor-pointer"
+                >
+                  حفظ قاعدة
+                </button>
+              </div>
+              <div className="space-y-1 max-h-[120px] overflow-y-auto no-scrollbar">
+                {learnedRules.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-start justify-between gap-2 px-2 py-1.5 rounded-lg bg-[#191B1F] text-[10px]"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-[#8FAAB0] ml-1">[{item.date}]</span>
+                      <span className="text-[#DADADA]">{item.rule}</span>
+                    </div>
+                    {!item.builtIn && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLearnedRules((cur) => deleteLearnedManifestRule(cur, item.id))
+                        }
+                        className="shrink-0 text-[#FF7B7B] hover:underline cursor-pointer"
+                      >
+                        حذف
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
