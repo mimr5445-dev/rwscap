@@ -3,11 +3,16 @@ import videoManifest from '../../../public/manifest/video-manifest.json';
 import assetsCatalog from '../../../public/manifest/assets-catalog.json';
 import templatesCatalog from '../../../public/manifest/templates-catalog.json';
 import reviewLog from '../../../public/manifest/review-log.json';
+import motionSpecs from '../../../public/manifest/motion-specs.json';
 import {
   DEFAULT_EXPORT_SETTINGS,
   ProjectState,
 } from '../../types/editor';
 import {
+  appendLearnedManifestRule,
+  buildStoryboardBeats,
+  DEFAULT_LEARNED_MANIFEST_RULES,
+  deleteLearnedManifestRule,
   instantiateProductionTemplate,
   PRODUCTION_TEMPLATES,
   runVideoDirectorAudit,
@@ -120,10 +125,48 @@ describe('AI Motion Production Architect — Reference Scene, Reusable Templates
     }
 
     expect(videoManifest.sectionA_projectIdentity.language).toBe('ar (RTL)');
+    expect(videoManifest.masterArchitectSkill).toBe(
+      '.agents/skills/ai-motion-master-architect/SKILL.md',
+    );
     expect(Array.isArray(videoManifest.sectionH_toolsAndSkillsInventory)).toBe(true);
     expect(videoManifest.sectionH_toolsAndSkillsInventory.length).toBeGreaterThanOrEqual(6);
     expect(templatesCatalog.templates.length).toBe(3);
     expect(assetsCatalog.visualAssets.length).toBeGreaterThanOrEqual(8);
     expect(reviewLog.projectGapAudit.length).toBeGreaterThanOrEqual(8);
+    expect(motionSpecs.referenceMotionSpecs.length).toBeGreaterThanOrEqual(3);
+    expect(motionSpecs.assetDictionary.length).toBeGreaterThanOrEqual(6);
+    for (const item of motionSpecs.assetDictionary) {
+      expect(item.tags.length).toBeGreaterThan(0);
+      expect(item.approved_contexts.length).toBeGreaterThan(0);
+      expect(item.forbidden_contexts.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('builds a 4-beat Storyboard preview (No Blind Renders) and manages Continuous Learning rules', () => {
+    const { projectSlice } = instantiateProductionTemplate('desert-station-reference');
+    const beats = buildStoryboardBeats(toFullProject(projectSlice));
+
+    expect(beats).toHaveLength(4);
+    expect(beats.map((b) => b.phase)).toEqual(['hook', 'build', 'peak', 'outro']);
+    expect(beats[0].time).toBeLessThanOrEqual(2.5);
+    expect(beats[0].movingActorsCount).toBeGreaterThan(0);
+    expect(beats[0].hasAudioAtBeat).toBe(true);
+    expect(beats[1].time).toBeLessThan(beats[2].time);
+    expect(beats[2].time).toBeLessThan(beats[3].time);
+
+    // Continuous Iteration Loop (/learn-feedback)
+    const unchanged = appendLearnedManifestRule(DEFAULT_LEARNED_MANIFEST_RULES, '   ');
+    expect(unchanged).toHaveLength(DEFAULT_LEARNED_MANIFEST_RULES.length);
+
+    const added = appendLearnedManifestRule(
+      DEFAULT_LEARNED_MANIFEST_RULES,
+      'منع استخدام التوهج النمطي خلف العناوين',
+      'anti-slop',
+    );
+    expect(added).toHaveLength(DEFAULT_LEARNED_MANIFEST_RULES.length + 1);
+    expect(added[0].rule).toContain('التوهج النمطي');
+
+    const removed = deleteLearnedManifestRule(added, added[0].id);
+    expect(removed).toHaveLength(DEFAULT_LEARNED_MANIFEST_RULES.length);
   });
 });

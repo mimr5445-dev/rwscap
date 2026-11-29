@@ -20,9 +20,10 @@
     }
   },
   "totals": {
-    "installed_skills": 127,
+    "installed_skills": 128,
     "installed_rules": 12,
     "packs": {
+      "ai-motion-master-architect": 1,
       "ai-motion-production-architect": 1,
       "context-engineering-kit": 68,
       "repository-forensic-reader": 1,
@@ -38,7 +39,7 @@
       "debugging_kaizen": 9,
       "docs_memory_meta": 23,
       "git_devops": 15,
-      "motion_3d_video": 8,
+      "motion_3d_video": 9,
       "motion_video": 3,
       "planning_workflow": 27,
       "review_security_verify": 13,
@@ -1260,6 +1261,15 @@
       "domain": "motion_3d_video",
       "path": ".agents/skills/ai-motion-production-architect/SKILL.md",
       "description": "Comprehensive AI video & motion graphics production architecture system: repo evaluation, visual research, Video Manifest, Asset & Template libraries, Audio/Beat sync, Video Director QA & iterative improvement."
+    },
+    {
+      "id": "ai-motion-master-architect/ai-motion-master-architect",
+      "pack": "ai-motion-master-architect",
+      "slug": "ai-motion-master-architect",
+      "name": "ai-motion-master-architect",
+      "domain": "motion_3d_video",
+      "path": ".agents/skills/ai-motion-master-architect/SKILL.md",
+      "description": "End-to-end AI Motion Graphics & Programmatic Video Production Master System: Anti-AI-Slop rules, 80/20 Template & Asset Dictionary, No Blind Renders Storyboard, Audio-First Beat Sync, 8 Action Triggers & self-learning feedback loop."
     }
   ],
   "companion_repos_and_libraries": [

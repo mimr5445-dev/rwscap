@@ -3,9 +3,12 @@
   "manifestId": "rwscap-production-manifest",
   "updatedAt": "2026-11-27",
   "architectSkill": ".agents/skills/ai-motion-production-architect/SKILL.md",
+  "masterArchitectSkill": ".agents/skills/ai-motion-master-architect/SKILL.md",
   "modularFiles": {
     "assets": "/manifest/assets-catalog.json",
     "vehiclesPeopleLibrary": "/manifest/vehicles-people-library.json",
+    "motionSpecs": "/manifest/motion-specs.json",
+    "videoManifestMarkdown": "/manifest/video-manifest.md",
     "templates": "/manifest/templates-catalog.json",
     "reviewLog": "/manifest/review-log.json",
     "visualViewer": "/manifest-viewer.html"
